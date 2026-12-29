@@ -576,18 +576,15 @@ def scripts(window):
     window.work(tr("Leyendo"), lambda _: toolings.folders(st), show)
 
 
-def music(window):
+def music(window, owner, st, only):
     import shutil
     import tempfile
 
     from PySide6.QtCore import QProcess
 
-    st = window.device
-    if not st:
-        return warn(window, tr("Conecta una consola o una tarjeta."))
-
     def show(items):
-        dlg = Dialog(window, tr("Música del menú"))
+        dlg = Dialog(owner, tr("Música del menú"))
+        dlg.layout_.addWidget(label(st.root + "/" + only, "green"))
         dlg.resize(650, 390)
         folder = QComboBox()
         folder.addItems(list(items))
@@ -718,20 +715,26 @@ def music(window):
             stop()
             cache.cleanup()
 
-    window.work(tr("Leyendo"), lambda _: toolings.audio_locations(st), show)
+    window.work(
+        tr("Leyendo"),
+        lambda _: toolings.audio_locations(st, only),
+        show,
+        owner,
+        activity=True,
+    )
 
 
-def pack(window, owner):
+def pack(window, owner, images, music):
     folder = QFileDialog.getExistingDirectory(owner, "Piensa 3D")
     if not folder:
         return
-    st = window.device
 
     def review(plans):
         view = Dialog(owner, "Pack · Piensa 3D")
-        view.layout_.addWidget(label(st.root, "sub"))
-        for rel, old, new in plans:
-            view.layout_.addWidget(label(("↻ " if old is not None else "+ ") + rel))
+        for st, rel, old, new in plans:
+            view.layout_.addWidget(
+                label(("↻ " if old is not None else "+ ") + st.root + "/" + rel)
+            )
             if rel.endswith((".jpg", ".png")):
                 art = label()
                 image(art, new, 240, 135)
@@ -740,11 +743,17 @@ def pack(window, owner):
         if view.exec():
             window.work(
                 tr("Copiando"),
-                lambda _: toolings.apply_pack(st, plans),
-                lambda _: owner.accept(),
+                lambda _: [
+                    toolings.apply_pack(st, [(rel, old, new)])
+                    for st, rel, old, new in plans
+                ],
+                lambda _: owner.reload(),
                 owner,
             )
 
     window.work(
-        tr("Vista previa"), lambda _: toolings.pack_plan(st, folder), review, owner
+        tr("Vista previa"),
+        lambda _: toolings.pack_plan(images, folder, audio=music, split=True),
+        review,
+        owner,
     )

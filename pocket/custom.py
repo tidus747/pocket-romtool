@@ -14,9 +14,11 @@ FOLDERS = ("launchimages", "splash", "splashscreens", "themes")
 FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".bmp": "BMP"}
 
 
-def assets(store, folder="", depth=0):
+def assets(store, folder="", depth=0, *, include_themes=True):
     for name, mode, _ in store.entries(folder):
-        if name.startswith("."):
+        if name.startswith(".") or (
+            not folder and not include_themes and name == "themes"
+        ):
             continue
         rel = relative(folder + "/" + name if folder else name)
         if stat.S_ISDIR(mode) and (folder or name in FOLDERS) and depth < 10:
@@ -48,7 +50,11 @@ def prepare(store, rel, raw):
 
 
 def theme_files(folder):
+    if Path(folder).is_symlink():
+        raise ValueError(tr("Enlace en el tema"))
     folder = Path(folder).resolve(strict=True)
+    if not folder.name or folder.name.startswith("."):
+        raise ValueError(tr("Nombre de tema no válido."))
     files = []
     for p in folder.rglob("*"):
         if p.is_symlink():
@@ -85,7 +91,7 @@ def theme_files(folder):
     return files
 
 
-def install(store, files):
+def install(store, files, progress=None):
     base = "/".join(files[0][1].split("/")[:2])
     try:
         store.stat(base)
@@ -93,6 +99,10 @@ def install(store, files):
         pass
     else:
         raise ValueError(tr("El tema ya existe. Usa otro nombre."))
-    for p, dst in sorted(files, key=lambda pair: pair[0].suffix == ".xml"):
+    for i, (p, dst) in enumerate(
+        sorted(files, key=lambda pair: pair[0].suffix.lower() == ".xml"), 1
+    ):
+        if progress:
+            progress(f"{i}/{len(files)} · {dst}")
         with p.open("rb") as f:
             store.put(dst, f)

@@ -420,7 +420,7 @@ class Connection(Dialog):
         self.setMinimumWidth(530)
         self.layout_.setSpacing(7)
         form = QFormLayout()
-        form.setVerticalSpacing(5)
+        form.setVerticalSpacing(3)
         self.layout_.addLayout(form)
         profiles = parent.config.get("profiles", {})
         self.profiles = QComboBox()
@@ -440,7 +440,16 @@ class Connection(Dialog):
             ("password", tr("Contraseña"), tr("Opcional · solo esta sesión")),
             ("root", tr("ROMs · SD 1"), tr("Ruta absoluta de la biblioteca")),
             ("root2", tr("ROMs · SD 2"), tr("Opcional · segunda tarjeta")),
-            ("visual", tr("Recursos"), tr("Opcional · carpeta con themes o splash")),
+            (
+                "visual",
+                tr("Recursos"),
+                tr("Opcional · /roms o carpeta con themes y bgmusic"),
+            ),
+            (
+                "es_dir",
+                tr("Ajustes ES"),
+                tr("Automático · ej. /home/ark/.emulationstation"),
+            ),
         ]:
             field = self.fields[key] = line(
                 config.get(key, "22" if key == "port" else ""), hint
@@ -453,9 +462,19 @@ class Connection(Dialog):
                     field,
                     button("…", lambda k=key: self.browse(k)),
                 )
-                if key in ("key", "root", "root2", "visual")
+                if key in ("key", "root", "root2", "visual", "es_dir")
                 else field,
             )
+        self.fields["es_dir"].setToolTip(
+            tr(
+                "Carpeta con es_settings.cfg. Prueba /home/ark/.emulationstation o /storage/.config/emulationstation."
+            )
+        )
+        self.fields["visual"].setToolTip(
+            tr(
+                "Se examinan ambas SD. Añade otra ruta solo si tus recursos están fuera de ellas."
+            )
+        )
         self.scope = line(
             ", ".join(config.get("systems", parent.systems)), tr("Todos · ej. psx, gba")
         )
@@ -465,7 +484,7 @@ class Connection(Dialog):
         )
         self.note = label(
             tr(
-                "Verifica la huella SSH al conectar por primera vez. Diagnóstico busca las rutas sin escribir en la consola."
+                "Prueba /roms y /roms2. Busca themes y bgmusic en esas rutas. Diagnóstico SSH consulta la consola sin escribir."
             ),
             "sub",
         )
@@ -522,6 +541,8 @@ class Connection(Dialog):
             return warn(self, exc)
         secret = self.fields["password"].text()
         start = config[key] or "/"
+        if key == "es_dir" and start.endswith("/es_settings.cfg"):
+            start = str(PurePosixPath(start).parent)
 
         def show(path):
             def load(_):

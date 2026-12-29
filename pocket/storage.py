@@ -84,7 +84,10 @@ for f in "$HOME"/.emulationstation/es_systems.cfg /etc/emulationstation/es_syste
   if test -r "$f"; then echo "$f"; grep -Ei '<path>.*(tools|ports|scripts|system)|<extension>.*[.]sh' "$f"; fi
 done
 for dir in /roms /roms2 /storage/roms /userdata/roms; do
-  for d in ports tools bgmusic music launchimages splash; do test ! -d "$dir/$d" || ls -ld "$dir/$d"; done
+  for d in ports tools themes bgmusic music launchimages splash; do test ! -d "$dir/$d" || ls -ld "$dir/$d"; done
+done
+for dir in "$HOME"/.emulationstation /home/ark/.emulationstation /storage/.config/emulationstation /userdata/system/configs/emulationstation /etc/emulationstation; do
+  for f in themes music es_settings.cfg; do test ! -e "$dir/$f" || ls -ld "$dir/$f"; done
 done
 python3 -I -S -B -V 2>/dev/null
 for tool in rsync ssh nmcli nmtui connmanctl; do command -v "$tool"; done"""
@@ -118,7 +121,8 @@ def publish_local(src, dst):
 
 
 class Store:
-    def __init__(self, root, ssh=None):
+    def __init__(self, root, ssh=None, *, shared=None):
+        self.owns_channel = shared is None
         self.ssh = ssh
         self.sftp = None
         self.fast = bool(ssh and os.getenv("POCKET_ROMTOOL_SFTP_ONLY") != "1")
@@ -128,7 +132,7 @@ class Store:
         if ssh:
             if not str(root).startswith("/"):
                 raise ValueError(tr("Se necesita ruta SSH absoluta"))
-            self.sftp = ssh.open_sftp()
+            self.sftp = shared if shared is not None else ssh.open_sftp()
             self.sftp.get_channel().settimeout(45)
             self.root = self.sftp.normalize(str(root))
             transport = ssh.get_transport()
@@ -151,7 +155,7 @@ class Store:
         return getattr(st, "st_dev", None), getattr(st, "st_ino", None)
 
     def close(self):
-        if self.sftp:
+        if self.sftp and self.owns_channel:
             self.sftp.close()
 
     def stat(self, rel):

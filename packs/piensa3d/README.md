@@ -8,7 +8,7 @@ Copy this directory outside Git and supply your own assets. Choose **Images & th
 |---|---|---|
 | loading.png | launchimages/loading.jpg | Carpeta existente / Existing directory |
 | splash.png | splash/splash.png | Imagen de usuario existente / Existing user image |
-| *.mp3, *.ogg | bgmusic/ | Carpeta existente y nombres nuevos / Existing directory and new filenames |
+| *.mp3, *.ogg | bgmusic/ · music/ | Carpeta existente y nombres nuevos / Existing directory and new filenames |
 
 Todo es opcional. Si el destino no coincide con tu firmware, usa el editor manual. No pongas archivos del cargador de arranque aquí.
 

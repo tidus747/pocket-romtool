@@ -36,7 +36,8 @@ from .catalog import (
     sort_key,
 )
 from .catalog import label as system_label
-from .custom import assets, install, prepare, theme_files
+from .custom import assets, prepare
+from .personalize import open_resources
 from .i18n import tr
 from .storage import Store, connect
 from .ui import (
@@ -153,6 +154,7 @@ class Window(QMainWindow):
         self.left, self.right, self.states, self.errors = {}, {}, {}, []
         self.cards, self.views = [], []
         self.resources = None
+        self.resource_stores = {}
         self.library = None
         self.offline = False
         self.cached_systems = set()
@@ -184,7 +186,7 @@ class Window(QMainWindow):
         switch = button("EN" if i18n.LANG == "es" else "ES", self.language)
         switch.setFixedWidth(44)
         s.addWidget(row(label("▣  Pocket", "brand"), None, switch))
-        s.addWidget(label(" R O M T O O L    /   0.2.5", "caps"))
+        s.addWidget(label(" R O M T O O L    /   0.2.6", "caps"))
         s.addSpacing(2)
         self.open_button = button(tr("＋  Abrir carpeta PC"), self.open_pc)
         s.addWidget(self.open_button)
@@ -210,8 +212,8 @@ class Window(QMainWindow):
         s.addWidget(scroll, 1)
         for txt, fn in [
             (tr("Partidas y slots"), lambda: panels.open_saves(self)),
-            (tr("Imágenes y temas"), lambda: self.on_card(self.visuals)),
-            (tr("Música del menú"), lambda: self.on_card(lambda: panels.music(self))),
+            (tr("Imágenes y temas"), lambda: open_resources(self)),
+            (tr("Música del menú"), lambda: open_resources(self, music=True)),
             ("Pocket Tools", lambda: self.on_card(lambda: panels.scripts(self))),
             (tr("Copias y restauración"), self.backups),
             (tr("Diagnóstico XML"), self.doctor),
@@ -349,6 +351,7 @@ class Window(QMainWindow):
         w.system = self.system
         w.systems = self.systems
         w.resources = self.resources
+        w.resource_stores = self.resource_stores
         w.preview_store = self.preview_store
         w.set_cards(self.cards, self.card.currentIndex())
         self.ssh = self.temp = None
@@ -657,6 +660,7 @@ class Window(QMainWindow):
                 self.ssh.close()
             self.ssh = self.device = self.visual = self.resources = None
             self.preview_store = None
+            self.resource_stores.clear()
             self.set_cards([])
             self.left, self.right, self.states, self.errors = {}, {}, {}, []
             self.render()
@@ -701,6 +705,24 @@ class Window(QMainWindow):
                 self.pc = result[3]
                 self.set_offline(False)
             self.ssh, cards, self.resources, _ = result
+            self.resource_stores.clear()
+            previous = self.config.get("profiles", {}).get(
+                config["profile"] or config["root"], {}
+            )
+            if all(
+                previous.get(k) == config.get(k)
+                for k in (
+                    "kind",
+                    "root",
+                    "root2",
+                    "host",
+                    "port",
+                    "user",
+                    "visual",
+                    "es_dir",
+                )
+            ):
+                config["destinations"] = previous.get("destinations", {})
             self.set_cards(cards)
             self.systems = tuple(config["systems"])
             self.config["systems"] = config["systems"]
@@ -1282,6 +1304,9 @@ class Window(QMainWindow):
             stores.update(
                 {f"SD {i} · {st.root}": st for i, st in enumerate(self.cards, 1)}
             )
+        for path, base in self.resource_stores.items():
+            if base not in stores.values():
+                stores[path] = base
         if not stores:
             return warn(self, tr("Abre una biblioteca."))
         name, ok = QInputDialog.getItem(
@@ -1316,13 +1341,12 @@ class Window(QMainWindow):
                 lambda _: self.refresh(),
             )
 
-    def visuals(self):
-        store = self.visual
+    def visuals(self, owner, store, folder=""):
         if not store:
             return warn(self, tr("Conecta una consola o una tarjeta."))
 
         def choose(items):
-            dlg = Dialog(self, tr("Imágenes y temas"))
+            dlg = Dialog(owner, tr("Imágenes y temas"))
             dlg.resize(600, 490)
             dlg.layout_.addWidget(
                 label(
@@ -1380,40 +1404,10 @@ class Window(QMainWindow):
                     tr("Vista previa"), lambda _: prepare(store, rel, raw), confirm, dlg
                 )
 
-            def add():
-                folder = QFileDialog.getExistingDirectory(
-                    dlg, tr("Tema de confianza con theme.xml")
-                )
-                if not folder:
-                    return
-                try:
-                    files = theme_files(folder)
-                except Exception as exc:
-                    return warn(dlg, exc)
-                if ask(
-                    dlg,
-                    tr("Instalar tema"),
-                    tr(
-                        "¿Copiar {} archivos en {}/themes/{}? Actívalo en EmulationStation."
-                    ).format(len(files), store.root, Path(folder).name),
-                ):
-                    self.work(
-                        tr("Instalando"),
-                        lambda _: install(store, files),
-                        lambda _: dlg.accept(),
-                        dlg,
-                    )
-
             select.currentIndexChanged.connect(display)
             change = button(tr("Cambiar imagen"), replace)
             change.setEnabled(bool(items))
-            dlg.layout_.addWidget(
-                row(
-                    change,
-                    button(tr("Instalar tema local"), add),
-                    button("Pack", lambda: panels.pack(self, dlg)),
-                )
-            )
+            dlg.layout_.addWidget(change)
             dlg.end(tr("Cerrar"))
             if items:
                 QTimer.singleShot(0, display)
@@ -1421,7 +1415,13 @@ class Window(QMainWindow):
                 pic.setText(tr("Sin imágenes compatibles en esta ruta"))
             dlg.exec()
 
-        self.work(tr("Buscando recursos"), lambda _: sorted(assets(store)), choose)
+        self.work(
+            tr("Buscando recursos"),
+            lambda _: sorted(assets(store, folder, include_themes=False)),
+            choose,
+            owner,
+            activity=True,
+        )
 
 
 def setup_demo(window):

@@ -10,7 +10,7 @@
 
 </div>
 
-**0.2.5 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
+**0.2.6 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
 
 **English** · A local-first EmulationStation manager for Linux. Compare a PC library with a mounted card or an SSH/SFTP handheld, preview additive transfers, verify files and curate artwork. Try `uv run pocket-romtool --demo`. See the [English instructions](README.en.md). Device reports and translations are welcome. [Contributor guide](CONTRIBUTING.md).
 
@@ -18,26 +18,26 @@
 
 ### Debian 13
 
-[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.5/pocket-romtool_0.2.5-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.5/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.5)
+[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.6/pocket-romtool_0.2.6-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.6/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.6)
 
 Guarda ambos archivos en una misma carpeta del PC. Desde esa carpeta ejecuta primero la comprobación. Continúa solo si indica que el .deb es correcto.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.5-1_all.deb
+sudo apt install ./pocket-romtool_0.2.6-1_all.deb
 pocket-romtool --demo
 ```
 
-Si tienes la 0.2.4, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.4) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.4-1_all.deb`.
+Si tienes la 0.2.5, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.5) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.5-1_all.deb`.
 
 APT instala las dependencias del sistema. Abre **Pocket ROMtool** desde el menú de juegos o ejecuta `pocket-romtool` como usuario normal. El lanzador incluye una acción para la demo. Para escuchar audio en el PC puedes instalar `ffmpeg`. Con `sudo apt remove pocket-romtool` se desinstala la aplicación y se conservan los perfiles y copias de usuario.
 
 ### Otros escritorios Linux
 
-Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.5/pocket_romtool-0.2.5-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
+Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.6/pocket_romtool-0.2.6-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.5-py3-none-any.whl pocket-romtool --demo
+uvx --from ./pocket_romtool-0.2.6-py3-none-any.whl pocket-romtool --demo
 ```
 
 [Crear los paquetes](packaging/README.md)
@@ -101,7 +101,7 @@ Puedes editar la ficha mientras se descarga la portada. Las últimas 32 vistas p
 
 ### Dos tarjetas y progreso
 
-**Ambas tarjetas** reúne las rutas de los dos índices. La columna SD y el campo `device_card` de CSV/JSON indican el origen. Una misma ruta en ambas aparece una sola vez, marcada **1+2 · Revisar**. Selecciona **SD 1** o **SD 2** en el panel izquierdo para comparar cada copia, sincronizar, editar la consola o personalizarla. Cambiar de vista reutiliza el último análisis. Pulsa **Actualizar** tras modificar archivos fuera de la aplicación. En **Partidas y slots**, el selector distingue los dos orígenes y sus historiales. La terminal trabaja con una raíz por ejecución.
+**Ambas tarjetas** reúne las rutas de los dos índices. La columna SD y el campo `device_card` de CSV/JSON indican el origen. Una misma ruta en ambas aparece una sola vez, marcada **1+2 · Revisar**. Selecciona **SD 1** o **SD 2** en el panel izquierdo para comparar cada copia, sincronizar o editar fichas. Para personalizar la consola puedes mantener la vista conjunta. Cambiar de vista reutiliza el último análisis. Pulsa **Actualizar** tras modificar archivos fuera de la aplicación. En **Partidas y slots**, el selector distingue los dos orígenes y sus historiales. La terminal trabaja con una raíz por ejecución.
 
 Durante el análisis verás la ruta, el sistema actual, un contador de ROMs y el tiempo transcurrido. La barra indica actividad. Tras cinco segundos sin cambios aparece el tiempo desde la última actualización. **Cancelar lectura** espera a que termine la operación en curso y descarta el análisis parcial. Pulsa **Actualizar** para repetirlo.
 
@@ -177,17 +177,25 @@ El fragmento no es un archivo de configuración completo. Antes de integrarlo, i
 
 ## Música y Piensa 3D
 
-**Música del menú** explora `bgmusic/`, `music/` y archivos de audio de `themes/` en la raíz de ROMs conectada. La preescucha en el PC usa `ffplay` si está disponible. Añade MP3 u Ogg con nombres nuevos a una carpeta de música existente. Solo se reemplazan recursos de audio por otros de la misma extensión con confirmación y copia previa. También se permiten WAV existentes de temas. Para volver atrás, usa **Copias y restauración → R36**. Retira manualmente las pistas nuevas si ya no las quieres.
+**Música del menú** usa la carpeta de música seleccionada. Para el audio de un tema concreto, abre **Imágenes y temas → Sonidos del tema**. La preescucha en el PC usa `ffplay` si está disponible. Añade MP3 u Ogg con nombres nuevos a una carpeta de música existente. Solo se reemplazan recursos de audio por otros de la misma extensión con confirmación y copia previa. También se permiten WAV existentes de temas. Para volver atrás, usa **Copias y restauración → R36**. Retira manualmente las pistas nuevas si ya no las quieres.
 
 En [algunos perfiles ArkOS](https://github.com/christianhaitian/arkos/wiki/Frequently-Asked-Questions---RG351P) se usa `bgmusic/` y **Sound Settings → Frontend Music**. Confirma el ajuste en tu versión. La reproducción y las transiciones corresponden al propio frontend. No se fuerza la reproducción con un proceso residente.
 
-**Imágenes y temas → Pack** admite la [plantilla Piensa 3D](packs/piensa3d/README.md). Carga los archivos de tu carpeta local. Revisa la previsualización y cada ruta indicada. El pack se dirige a la raíz de ROMs, aunque el editor individual de imágenes use otra carpeta de recursos. Las imágenes nuevas requieren una carpeta de lanzamiento compatible. Los originales de marca los aporta cada usuario.
+**Imágenes y temas → Pack** admite la [plantilla Piensa 3D](packs/piensa3d/README.md). Carga los archivos de tu carpeta local. Revisa la previsualización y cada ruta indicada. El pack usa los destinos de imágenes y música por separado, incluso si están en tarjetas distintas. Las imágenes nuevas requieren una carpeta de lanzamiento compatible. Los originales de marca los aporta cada usuario.
 
 ## Imágenes y temas
 
+1. Configura tus dos raíces de ROMs y deja **Recursos** y **Ajustes ES** vacíos para la detección automática. **Diagnóstico SSH** muestra directorios y enlaces. Al abrir **Imágenes y temas** se examinan las raíces y ubicaciones habituales sin recorrer las ROMs.
+2. Pulsa **Ver rutas habituales**. Prueba `/roms/themes`, `/roms2/themes`, `/roms/bgmusic` o `/roms/music`. Las rutas dependen del firmware. Por ejemplo, [dArkOS](https://github.com/christianhaitian/dArkOS/blob/master/finishing_touches.sh) enlaza recursos de EmulationStation con carpetas de las tarjetas. Por SSH, la marca **ruta de ES** señala una carpeta encontrada desde EmulationStation. Si hay varias candidatas equivalentes, elige tú. **Guardar rutas** recuerda cada destino en el perfil local de `~/.config/pocket-romtool/profiles.json`.
+3. Si faltan recursos, indica una raíz adicional en **Recursos**. Para los ajustes, indica en **Ajustes ES** la carpeta real de `es_settings.cfg`, por ejemplo `/home/ark/.emulationstation` o `/storage/.config/emulationstation`. Si montas las SD en el PC quizá necesites también la partición del sistema. Con una ruta manual de ajustes incorrecta se desactiva la activación.
+4. **Instalar tema local** copia los archivos. **Tema configurado** muestra el valor guardado. Cierra EmulationStation para evitar que sobrescriba el archivo. Elige un tema instalado y pulsa **Activar tema**. Revisa las dos rutas y confirma. Si el mismo nombre existe en dos carpetas, el firmware elige qué copia usar. Usa nombres únicos.
+5. Se necesita un `theme.xml` reconocible y un único ajuste de texto `ThemeSet` en XML UTF-8. Solo se sustituye el valor de ese atributo. Se guarda una copia local en `~/.local/state/pocket-romtool/backups/` y se verifica el resultado. **Deshacer cambio** permite volver al archivo anterior si sigue intacto. Si hay cambios externos, vuelve a leerlo. Inicia de nuevo EmulationStation para ver el resultado. La app no reinicia procesos ni confirma qué tema está en pantalla.
+
+Puedes practicar con **Pocket Dark** y **Pocket Mint** en `pocket-romtool --demo`. Son ejemplos mínimos para probar el ajuste.
+
 Conecta el dispositivo y abre **Imágenes y temas**. Se buscan imágenes compatibles en `launchimages/`, `splash/`, `splashscreens/` y `themes/`, así como nombres concretos en la raíz elegida. Puedes verlas y previsualizar una sustitución recortada a las dimensiones originales. Selecciona solo recursos de usuario cuyo propósito conozcas. No elijas particiones de arranque, imágenes binarias del cargador ni carpetas de sistema como destino.
 
-Una imagen de lanzamiento y el logo de arranque pueden ser distintos. El programa muestra los archivos encontrados, sin determinar cuál está activo. En algunas versiones de [ArkOS](https://github.com/christianhaitian/arkos/wiki/Frequently-Asked-Questions---RG351MP) existe `launchimages/loading.jpg`. Confirma la ruta en tu unidad. **Instalar tema local** copia una carpeta de confianza con `theme.xml` a un nombre nuevo bajo `themes/`. Para personalizar sin tocar el original, instala una copia con otro nombre y edita los recursos de esa copia. Actívala desde el menú de EmulationStation. Los archivos de audio de un tema se copian, su reproducción depende del frontend.
+Una imagen de lanzamiento y el logo de arranque pueden ser distintos. El programa muestra los archivos encontrados, sin determinar cuál está activo. En algunas versiones de [ArkOS](https://github.com/christianhaitian/arkos/wiki/Frequently-Asked-Questions---RG351MP) existe `launchimages/loading.jpg`. Confirma la ruta en tu unidad. **Instalar tema local** copia una carpeta de confianza con `theme.xml` a un nombre nuevo bajo `themes/`. Para personalizar sin tocar el original, instala una copia con otro nombre y edita los recursos de esa copia. Los archivos de audio de un tema se copian, su reproducción depende del frontend.
 
 ## Terminal
 

@@ -1,4 +1,4 @@
-# Pocket ROMtool 0.2.5
+# Pocket ROMtool 0.2.6
 
 [Español](README.md) · [Website](https://tidus747.github.io/pocket-romtool/en.html) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
 
@@ -10,26 +10,26 @@ Compare a Linux PC library with an EmulationStation handheld over SSH/SFTP or mo
 
 ### Debian 13
 
-[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.5/pocket-romtool_0.2.5-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.5/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.5)
+[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.6/pocket-romtool_0.2.6-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.6/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.6)
 
 Save both files to the same folder on your PC. From that folder run the check first. Continue only if it reports OK for the .deb.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.5-1_all.deb
+sudo apt install ./pocket-romtool_0.2.6-1_all.deb
 pocket-romtool --lang en --demo
 ```
 
-Upgrading from 0.2.4? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.4) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.4-1_all.deb`.
+Upgrading from 0.2.5? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.5) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.5-1_all.deb`.
 
 APT installs the system dependencies. Open **Pocket ROMtool** from the Games menu or run `pocket-romtool` as a regular user. The desktop entry includes a demo action. For optional audio preview install `ffmpeg`. Remove with `sudo apt remove pocket-romtool`. User settings and backups stay in your home directory.
 
 ### Other Linux desktops
 
-Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.5/pocket_romtool-0.2.5-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
+Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.6/pocket_romtool-0.2.6-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.5-py3-none-any.whl pocket-romtool --lang en --demo
+uvx --from ./pocket_romtool-0.2.6-py3-none-any.whl pocket-romtool --lang en --demo
 ```
 
 [Build packages](packaging/README.md)
@@ -85,7 +85,7 @@ Edit details while the cover downloads. Up to 32 previews stay in memory until a
 
 ## Two cards and progress
 
-**Both cards** shows one row per relative path. The SD column and exported `device_card` field identify the source. Paths on both cards show **1+2** for review. Select **SD 1** or **SD 2** in the sidebar for a per-card comparison, transfers, handheld edits and customization. Switching cards uses the last scan. Refresh after external changes. Saves and histories are separate per source. Old profiles keep their original first root. The CLI targets one root per invocation.
+**Both cards** shows one row per relative path. The SD column and exported `device_card` field identify the source. Paths on both cards show **1+2** for review. Select **SD 1** or **SD 2** in the sidebar for a per-card comparison, transfers and handheld edits. Customization also works from the combined view. Switching cards uses the last scan. Refresh after external changes. Saves and histories are separate per source. Old profiles keep their original first root. The CLI targets one root per invocation.
 
 The activity window shows the current path, system, ROM count and elapsed time. After five seconds without an update it shows the time since the last event. **Cancel scan** discards partial results after the current read. Use **Refresh** to retry.
 
@@ -116,9 +116,14 @@ Open **Game saves** on a selected title or **Saves and slots** for the entire co
 
 ## Customization
 
-**Images and themes** previews splash and loading images and theme resources. Preview the center crop before replacing an image. The active boot logo cannot be inferred from a filename. Only use documented user assets. A trusted local theme folder containing `theme.xml` can be installed under a new name. Activate it in the frontend.
+**Images and themes** previews splash and loading images and theme resources. Preview the center crop before replacing an image. The active boot logo cannot be inferred from a filename. Only use documented user assets. A trusted local theme folder containing `theme.xml` can be installed under a new name. Installing and activating are separate actions.
 
-**Menu music** looks for existing `bgmusic/` or `music/` folders and theme sounds in the connected ROM root. Add MP3 or Ogg, preview via optional local ffplay, or replace a matching audio file, including existing WAV theme sounds. Enable music in the firmware if supported. The frontend controls playback and transitions. **Images and themes → Pack** uses the [Piensa 3D folder template](packs/piensa3d/README.md) against the ROM root. Supply your own files.
+1. With both ROM roots set, leave **Assets** and **ES settings** empty for automatic discovery. **SSH diagnostics** lists directories and links. **Show common paths** suggests `/roms/themes`, `/roms2/themes`, `/roms/bgmusic` or `/roms/music`. Firmware layouts vary. See [dArkOS](https://github.com/christianhaitian/dArkOS/blob/master/finishing_touches.sh) for an example. **ES path** identifies resources discovered via EmulationStation directories. Choose between ambiguous candidates and use **Save paths** to store each selection in the local profile at `~/.config/pocket-romtool/profiles.json`.
+2. **Assets** accepts an extra root. **ES settings** accepts the actual folder containing `es_settings.cfg`, e.g. `/home/ark/.emulationstation` or `/storage/.config/emulationstation`. Mounted cards may require access to the system partition. An incorrect manual settings path disables activation.
+3. **Configured theme** displays the saved value. Close EmulationStation to avoid concurrent writes. Select an installed theme with a recognizable `theme.xml`, click **Activate theme** and check both paths. Use unique names across cards as firmware determines which copy wins.
+4. Activation requires a single `ThemeSet` string in UTF-8 XML. It backs up the file under `~/.local/state/pocket-romtool/backups/`, replaces just the value, then verifies it. **Undo change** restores the previous file if unchanged. Start EmulationStation again to load the setting. The app does not restart processes or inspect the live display. Try the two minimal example themes in `pocket-romtool --lang en --demo`.
+
+**Menu music** uses the selected music folder. Select **Theme sounds** to work on a particular theme. Add MP3 or Ogg, preview via optional local ffplay, or replace a matching audio file, including existing WAV theme sounds. Enable music in the firmware if supported. The frontend controls playback and transitions. **Images and themes → Pack** uses the [Piensa 3D folder template](packs/piensa3d/README.md) with independent destinations for images and audio. Supply your own files.
 
 ## Pocket Tools
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pocket-romtool"
-version = "0.2.5"
+version = "0.2.6"
 description = "Compare, curate and sync EmulationStation libraries over SSH or mounted storage"
 readme = "README.md"
 requires-python = ">=3.11"

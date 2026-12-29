@@ -144,3 +144,14 @@ def populate(root):
             name.with_suffix(ext).write_bytes((side + " demo " + ext).encode() * 1024)
         name.with_suffix(".state3.png").write_bytes(poster("Alpine Shift"))
     (root / "device/psx/Gravity Club.mcr").write_bytes(b"example")
+    settings = root / "device/.emulationstation/es_settings.cfg"
+    settings.parent.mkdir()
+    settings.write_text(
+        '<config><string name="ThemeSet" value="Pocket Dark"/></config>'
+    )
+    for name in ("Pocket Dark", "Pocket Mint"):
+        theme = root / "device/themes" / name
+        theme.mkdir(parents=True)
+        (theme / "theme.xml").write_text(
+            "<theme><formatVersion>4</formatVersion></theme>"
+        )

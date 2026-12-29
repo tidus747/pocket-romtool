@@ -192,6 +192,28 @@ with login() as ssh:
     print("XML save + restore OK, UTF-8, covers, SSH and SFTP")
     remote_card.close()
     print("Remote Linux: 501 titles, batched hashes, conflict, upload and SFTP fallback OK")
+    from pocket import frontend as es
+    for card,name in (("card","Old"),("card2","New")):
+        theme=home/card/"themes"/name
+        theme.mkdir(parents=True)
+        (theme/"theme.xml").write_bytes(b"<theme/>")
+    (home/"card/bgmusic").mkdir(exist_ok=True)
+    settings=home/"frontend/es_settings.cfg"
+    settings.parent.mkdir()
+    original=b'<config><string name="ThemeSet" value="Old"/></config>'
+    settings.write_bytes(original)
+    (settings.parent/"themes").symlink_to(home/"card2/themes")
+    (settings.parent/"music").symlink_to(home/"card/bgmusic")
+    routes=es.discover(cards,es_dir=str(settings))
+    themes=es.preferred(routes.themes)
+    assert themes.linked and themes.card==2
+    assert es.preferred(routes.music).linked and es.preferred(routes.music).card==1
+    target=es.preferred(routes.settings)
+    changed=es.activate(themes,"New",target,es.current(target))
+    assert changed.name=="New" and settings.read_bytes()==original.replace(b"Old", b"New")
+    target.store.restore(es.previous(target,changed))
+    assert settings.read_bytes()==original
+    print("ThemeSet OK, SD2 themes, SD1 music, external config and restore")
     for c in cards:
         c.close()
 original=trust.pins().read_bytes()

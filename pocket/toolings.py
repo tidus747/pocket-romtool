@@ -103,7 +103,7 @@ def audio_plan(store, folder, file):
     return relative(folder + "/" + Path(file).name), None, audio_file(file)
 
 
-def pack_plan(store, directory):
+def pack_plan(store, directory, *, audio=None, split=False):
     """Fixed layout, limited to documented user resources and new audio files."""
     root = Path(directory)
     plans = []
@@ -117,26 +117,31 @@ def pack_plan(store, directory):
         if p.is_symlink() or not p.is_file() or p.stat().st_size > 24 * 1024 * 1024:
             raise ValueError(src)
         raw = p.read_bytes()
+        if store is None:
+            raise ValueError("Select an image destination")
         if store.optional(dst) is not None:
             old, new = prepare(store, dst, raw)
         elif dst.startswith("launchimages/") and "launchimages" in folders(store):
             old, new = None, image_bytes(raw, width=4096, fmt="JPEG")
         else:
             raise ValueError("Missing compatible target: " + dst)
-        plans.append((dst, old, new))
+        plans.append((store, dst, old, new))
     for p in sorted(root.iterdir()):
         if p.suffix.lower() in (".mp3", ".ogg"):
-            plans.append(audio_plan(store, "bgmusic", p))
-    for rel, old, _ in plans:
+            if split and not audio:
+                raise ValueError("Select a music destination")
+            base, name = audio if audio else (store, "bgmusic")
+            plans.append((base, *audio_plan(base, name, p)))
+    for base, rel, old, _ in plans:
         if old is None:
             try:
-                store.stat(rel)
+                base.stat(rel)
             except FileNotFoundError:
                 continue
             raise FileExistsError(rel)
     if not plans:
         raise ValueError("No matching media in pack")
-    return plans
+    return plans if split else [item[1:] for item in plans]
 
 
 def apply_pack(store, plans):
@@ -147,11 +152,11 @@ def apply_pack(store, plans):
             store.edit(rel, old, new)
 
 
-def audio_locations(store):
+def audio_locations(store, only=None):
     result = {}
     roots = folders(store)
     for folder in MUSIC:
-        if folder in roots:
+        if folder in roots and (only is None or only == folder):
             result[folder] = sorted(
                 n
                 for n, mode, _ in store.entries(folder)
@@ -167,6 +172,6 @@ def audio_locations(store):
             elif stat.S_ISREG(mode) and name.lower().endswith((".ogg", ".mp3", ".wav")):
                 result.setdefault(folder, []).append(name)
 
-    if "themes" in roots:
-        themes("themes", 0)
+    if "themes" in roots and (only is None or only.startswith("themes/")):
+        themes(only or "themes", 0)
     return result
