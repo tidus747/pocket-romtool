@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Pocket ROMtool
+GenericName=Retro game library manager
+GenericName[es]=Gestor de juegos retro
+Comment=Organize ROMs, back up saves and sync a handheld
+Comment[es]=Organiza ROMs, guarda partidas y sincroniza una consola portátil
+Icon=pocket-romtool
+Exec=pocket-romtool
+Terminal=false
+Categories=Game;
+Keywords=ROM;RetroArch;EmulationStation;R36;SFTP;
+Actions=Demo;
+
+[Desktop Action Demo]
+Name=Try the demo
+Name[es]=Probar la demo
+Exec=pocket-romtool --demo

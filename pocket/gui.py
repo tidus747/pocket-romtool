@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths, Qt, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -877,6 +877,8 @@ def setup_demo(window):
 def launch(args):
     app = QApplication(sys.argv[:1])
     app.setApplicationName("pocket-romtool")
+    app.setDesktopFileName("pocket-romtool")
+    app.setWindowIcon(QIcon.fromTheme("pocket-romtool"))
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     w = Window()
