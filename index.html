@@ -13,13 +13,13 @@
 <body>
 <header><nav class="wrap"><a class="brand" href="#inicio"><img alt="" src="assets/mark.svg" width="32" height="32">Pocket <em>ROMtool</em></a>
 <div class="links"><a href="#biblioteca">Biblioteca</a><a href="#instalar">Instalar</a><a href="#colabora">Colaborar</a></div>
-<a class="git" href="https://github.com/tidus747/pocket-romtool">GitHub →</a></nav></header>
+<div class="langs"><a href="en.html" lang="en" hreflang="en">EN</a><a class="git" href="https://github.com/tidus747/pocket-romtool">GitHub →</a></div></nav></header>
 <main id="inicio">
 <section class="hero wrap">
 <div class="intro">
-<div class="kicker"><i></i> V.0.1.0 &nbsp; / &nbsp; LINUX &nbsp; / &nbsp; GPLv3</div>
+<div class="kicker"><i></i> V.0.2.0 &nbsp; / &nbsp; LINUX &nbsp; / &nbsp; GPLv3</div>
 <h1>Tus ROMs,<br><em>en su sitio.</em></h1>
-<p>Compara el PC con tu consola, completa las portadas que faltan y elige qué juegos llevarte. Desde el escritorio o la terminal.</p>
+<p>Compara el PC con tu consola, completa portadas y protege tus partidas. Elige qué llevarte y a qué punto del juego volver.</p>
 <div class="actions"><a class="cta" href="#instalar">Probar en Linux <span>↓</span></a><a class="secondary" href="#biblioteca">Ver la aplicación</a></div>
 <small>SSH y SFTP &nbsp; · &nbsp; SD o USB montado &nbsp; · &nbsp; EmulationStation</small>
 </div>
@@ -46,16 +46,19 @@
 <div class="kicker">01 &nbsp; / &nbsp; BIBLIOTECA</div>
 <h2>Dos colecciones. Una vista.</h2>
 <p>Filtra por sistema, estado o datos pendientes. Si dos archivos tienen el mismo tamaño, verifica su contenido antes de darlos por iguales.</p>
+<div class="tabs"><button class="active" aria-pressed="true" data-page="library">Biblioteca</button><button aria-pressed="false" data-page="saves">Partidas y slots</button></div>
 <a href="assets/library.png" class="shot" aria-label="Ampliar captura de Pocket ROMtool"><img src="assets/library.png" width="1240" height="716" loading="lazy" alt="Vista real de Pocket ROMtool con preferencias de ficha, juegos de ejemplo y Alpine Shift seleccionado."></a>
 <div class="features">
 <article><b>01</b><h3>Elige la dirección</h3><p>Copia en cualquiera de los dos sentidos. Revisa el plan antes de confirmar. Los conflictos quedan bloqueados.</p></article>
 <article><b>02</b><h3>Completa las fichas</h3><p>Elige tu portada, genera miniaturas y guarda sinopsis y notas. Busca en Libretro o usa tu cuenta de IGDB.</p></article>
-<article><b>03</b><h3>Personaliza el menú</h3><p>Explora recursos, previsualiza imágenes de carga y añade temas locales. Recupera los archivos editados desde el PC.</p></article>
+<article><b>03</b><h3>Personaliza el menú</h3><p>Previsualiza imágenes de carga, instala temas y escucha las pistas del menú. El firmware determina qué se reproduce.</p></article>
 </div>
+<div class="updates"><article><div class="kicker">SAVE · 03</div><h3>Vuelve a tu última partida.</h3><p>Guarda la memoria del juego y los estados de RetroArch por separado. Revisa las capturas disponibles y restaura un slot sin perder el progreso actual.</p><button class="see">Ver partidas ↑</button></article>
+<article><div class="kicker">POCKET TOOLS</div><h3>Lleva tus scripts contigo.</h3><p>Consulta la red, abre el selector Wi-Fi si está disponible o envía partidas a tu PC por SSH. Revisa cada script antes de instalarlo.</p><a href="https://github.com/tidus747/pocket-romtool#pocket-tools">Configurar Pocket Tools →</a></article></div>
 </section>
 <section id="instalar" class="install"><div class="wrap split">
 <div><div class="kicker">02 &nbsp; / &nbsp; INSTALACIÓN</div><h2>Empieza con<br>la demo.</h2>
-<p>14 juegos ficticios y un conflicto para practicar. La demo usa carpetas temporales. Tu tarjeta puede quedarse en la consola.</p>
+<p>14 juegos ficticios, varios slots y un conflicto para practicar. La demo usa carpetas temporales. Tu tarjeta puede quedarse en la consola.</p>
 <p>Necesitas Git, <a href="https://docs.astral.sh/uv/">uv</a> y un escritorio Linux. <a href="https://github.com/tidus747/pocket-romtool#inicio-rápido">Ver guía completa →</a></p></div>
 <div class="terminal"><div><span>● ● ● &nbsp; &nbsp; bash</span><button id="copy">Copiar</button></div>
 <pre><code id="commands">git clone https://github.com/tidus747/pocket-romtool.git
