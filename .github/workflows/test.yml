@@ -43,7 +43,7 @@ jobs:
           cat SHA256SUMS
       - name: Install, test GUI and SFTP, remove on Debian 13
         run: docker run --rm -v "$PWD:/src:ro" debian:13-slim bash /src/packaging/test-debian.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pocket-romtool
           path: dist/
@@ -58,7 +58,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: pocket-romtool
           path: dist

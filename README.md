@@ -16,6 +16,32 @@
 
 ## Inicio rápido
 
+### Debian 13
+
+[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/pocket-romtool_0.2.0-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.0)
+
+Guarda ambos archivos en una misma carpeta del PC. Desde esa carpeta ejecuta primero la comprobación. Continúa solo si indica que el .deb es correcto.
+
+```bash
+sha256sum --ignore-missing --check SHA256SUMS
+sudo apt install ./pocket-romtool_0.2.0-1_all.deb
+pocket-romtool --demo
+```
+
+APT instala las dependencias del sistema. Abre **Pocket ROMtool** desde el menú de juegos o ejecuta `pocket-romtool` como usuario normal. El lanzador incluye una acción para la demo. Para escuchar audio en el PC puedes instalar `ffmpeg`. Con `sudo apt remove pocket-romtool` se desinstala la aplicación y se conservan los perfiles y copias de usuario.
+
+### Otros escritorios Linux
+
+Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/pocket_romtool-0.2.0-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
+
+```bash
+uvx --from ./pocket_romtool-0.2.0-py3-none-any.whl pocket-romtool --demo
+```
+
+[Crear los paquetes](packaging/README.md)
+
+### Desde el código fuente
+
 Con Python 3.11 o posterior y [uv](https://docs.astral.sh/uv/) en el PC, desde una carpeta de proyectos:
 
 ```bash

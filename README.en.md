@@ -8,6 +8,32 @@ Compare a Linux PC library with an EmulationStation handheld over SSH/SFTP or mo
 
 ## Start on Linux
 
+### Debian 13
+
+[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/pocket-romtool_0.2.0-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.0)
+
+Save both files to the same folder on your PC. From that folder run the check first. Continue only if it reports OK for the .deb.
+
+```bash
+sha256sum --ignore-missing --check SHA256SUMS
+sudo apt install ./pocket-romtool_0.2.0-1_all.deb
+pocket-romtool --lang en --demo
+```
+
+APT installs the system dependencies. Open **Pocket ROMtool** from the Games menu or run `pocket-romtool` as a regular user. The desktop entry includes a demo action. For optional audio preview install `ffmpeg`. Remove with `sudo apt remove pocket-romtool`. User settings and backups stay in your home directory.
+
+### Other Linux desktops
+
+Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/pocket_romtool-0.2.0-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
+
+```bash
+uvx --from ./pocket_romtool-0.2.0-py3-none-any.whl pocket-romtool --lang en --demo
+```
+
+[Build packages](packaging/README.md)
+
+### From source
+
 You need Python 3.11+, Git, a desktop session and [uv](https://docs.astral.sh/uv/).
 
 ```bash
