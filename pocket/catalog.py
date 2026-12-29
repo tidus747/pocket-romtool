@@ -1,0 +1,459 @@
+"""Read the actual files and overlay EmulationStation's per-system metadata."""
+
+import csv
+import hashlib
+import io
+import json
+import re
+import stat
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath as Path
+
+from .storage import CHUNK, relative
+
+EXT = set(
+    "zip 7z nes unif fds sfc smc fig gb gbc gba nds n64 z64 v64 ndd chd pbp iso cso bin cue m3u md gen sms gg 32x sgd pce sg ngp ngc ngpc ws wsc lynx a26 a52 a78 atr xex cdi gdi raw rom col vec wad d64 tap tzx adf lha rvz gcm z80 dsk vb nds nds drc".split()
+)
+SKIP = set(
+    "themes bios saves savestates screenshots videos images media manuals covers thumbnails bezels gamelists launchimages tools ports music downloaded_images lost+found system volume information".split()
+)
+MEDIA = ("image", "thumbnail", "marquee")
+FIELDS = (
+    "name",
+    "desc",
+    "rating",
+    "genre",
+    "players",
+    "publisher",
+    "developer",
+    "releasedate",
+    "favorite",
+    "playcount",
+    "lastplayed",
+    "video",
+    "manual",
+) + MEDIA
+LABELS = {
+    "psx": "PlayStation",
+    "psp": "PSP",
+    "snes": "Super Nintendo",
+    "gb": "Game Boy",
+    "gba": "Game Boy Advance",
+    "gbc": "Game Boy Color",
+    "nes": "NES",
+    "megadrive": "Mega Drive",
+    "n64": "Nintendo 64",
+    "nds": "Nintendo DS",
+    "dreamcast": "Dreamcast",
+    "arcade": "Arcade",
+    "genesis": "Genesis",
+    "saturn": "Saturn",
+}
+
+
+def label(system):
+    return LABELS.get(system.lower(), system.upper())
+
+
+def title(path):
+    return re.sub(
+        r"\s*(\((?:Europe|Spain|Japan|USA|World|En|Fr|De|Es|Rev |Disc |Disk |Track )[^)]*\)|\[!\])",
+        "",
+        Path(path).stem,
+        flags=re.I,
+    ).strip()
+
+
+def walk(store, folder):
+    for name, mode, size in store.entries(folder):
+        if name.startswith(".") or name.lower() in SKIP:
+            continue
+        rel = relative(folder + "/" + name)
+        if stat.S_ISDIR(mode):
+            yield from walk(store, rel)
+        elif stat.S_ISREG(mode) and name.lower().split(".")[-1] in EXT:
+            yield rel, size
+
+
+def parse(raw):
+    if raw is None:
+        return ET.Element("gameList")
+    if b"<!DOCTYPE" in raw.upper() or b"\0" in raw:
+        raise ValueError("XML no compatible")
+    doc = ET.fromstring(
+        raw,
+        parser=ET.XMLParser(
+            target=ET.TreeBuilder(insert_comments=True, insert_pis=True)
+        ),
+    )
+    if doc.tag != "gameList":
+        raise ValueError("Falta gameList")
+    return doc
+
+
+def index(doc):
+    games = {}
+    for node in doc.findall("game"):
+        path = relative((node.findtext("path") or "").strip())
+        if path in games:
+            raise ValueError("Ruta duplicada en XML: " + path)
+        games[path] = node
+    return games
+
+
+@dataclass
+class Game:
+    path: str
+    size: int
+    data: dict = field(default_factory=dict)
+    art: dict = field(default_factory=dict)
+    parts: dict = field(default_factory=dict)
+    issue: str = ""
+
+    @property
+    def system(self):
+        return self.path.split("/", 1)[0]
+
+    @property
+    def name(self):
+        return self.data.get("name") or title(self.path) or Path(self.path).stem
+
+    @property
+    def missing(self):
+        return [k for k in ("image", "thumbnail") if not self.art.get(k)] + [
+            k for k in ("desc", "rating") if not self.data.get(k)
+        ]
+
+    def record(self):
+        return dict(
+            system=self.system,
+            title=self.name,
+            path=self.path,
+            size=self.size,
+            **{k: self.data.get(k, "") for k in FIELDS},
+            missing="|".join(self.missing),
+            issue=self.issue,
+        )
+
+
+def bundles(store, files, errors):
+    edges = {}
+    for path in files:
+        ext = Path(path).suffix.lower()
+        if ext not in (".cue", ".m3u", ".gdi"):
+            continue
+        try:
+            lines = store.read(path, CHUNK).decode("utf-8-sig").splitlines()
+            if ext == ".cue":
+                refs = [
+                    re.match(r"\s*FILE\s+(.+?)\s+\S+\s*$", s, re.I)[1].strip('"')
+                    for s in lines
+                    if s.lstrip().upper().startswith("FILE ")
+                ]
+            elif ext == ".gdi":
+                import shlex
+
+                refs = [shlex.split(s)[4] for s in lines[1:] if s.strip()]
+            else:
+                refs = [
+                    s.strip()
+                    for s in lines
+                    if s.strip() and not s.lstrip().startswith("#")
+                ]
+            parts = [str(Path(path).parent / relative(r)) for r in refs]
+            if not parts or any(p not in files for p in parts):
+                raise ValueError("Pistas ausentes o no admitidas")
+            edges[path] = parts
+        except (OSError, ValueError, TypeError, IndexError) as e:
+            errors.append(f"{path}: {e}")
+            edges[path] = None
+
+    def collect(path, seen):
+        if path in seen or len(seen) > 12 or edges.get(path, []) is None:
+            raise ValueError
+        group = {}
+        for child in edges.get(path, []):
+            group.update(collect(child, seen | {path}))
+        group[path] = files[path]
+        return group
+
+    complete = {}
+    for path in edges:
+        try:
+            complete[path] = collect(path, set())
+        except ValueError:
+            errors.append(f"{path}: conjunto incompleto")
+    children = {p for k, v in complete.items() for p in v if p != k}
+    for path, size in files.items():
+        if path not in children:
+            yield (
+                path,
+                complete.get(path, {path: size}),
+                path in edges and path not in complete,
+            )
+
+
+def scan(store, systems=None):
+    rows = {}
+    errors = []
+    for system, mode, _ in store.entries():
+        if (
+            not stat.S_ISDIR(mode)
+            or system.startswith(".")
+            or system.lower() in SKIP
+            or (systems and system not in systems)
+        ):
+            continue
+        try:
+            files = dict(walk(store, system))
+        except (ValueError, OSError) as exc:
+            errors.append(f"{system}: {exc}")
+            continue
+        broken = ""
+        try:
+            nodes = index(parse(store.optional(system + "/gamelist.xml")))
+        except (ET.ParseError, ValueError, OSError, LookupError) as exc:
+            broken = f"{system}/gamelist.xml: {exc}"
+            errors.append(broken)
+            nodes = {}
+        for name in nodes:
+            if system + "/" + name not in files:
+                errors.append(f"{system}/{name}: sin ROM compatible")
+        listings = {}
+        for path, parts, bad in bundles(store, files, errors):
+            node = nodes.get(path.split("/", 1)[1])
+            data = (
+                {k: (node.findtext(k) or "").strip() for k in FIELDS}
+                if node is not None
+                else {}
+            )
+            row = Game(
+                path,
+                sum(parts.values()),
+                data,
+                {},
+                parts,
+                "Conjunto incompleto" if bad else broken,
+            )
+            for k in MEDIA:
+                if not data.get(k):
+                    continue
+                try:
+                    rel = system + "/" + relative(data[k])
+                    parent = rel.rsplit("/", 1)[0]
+                    if parent not in listings:
+                        listings[parent] = {
+                            n
+                            for n, m, s in store.entries(parent)
+                            if stat.S_ISREG(m) and s
+                        }
+                    if Path(rel).name not in listings[parent]:
+                        raise ValueError
+                    row.art[k] = rel
+                except (ValueError, OSError):
+                    errors.append(f"{path}: {k} sin resolver ({data[k]})")
+            if data.get("rating"):
+                try:
+                    if not 0 <= float(data["rating"]) <= 1:
+                        raise ValueError
+                except ValueError:
+                    errors.append(f"{path}: valoración no válida")
+            rows[path] = row
+    return dict(sorted(rows.items(), key=lambda item: item[1].name.casefold())), errors
+
+
+def compare(left, right, a, b, verify=False):
+    result = {}
+    for path in sorted(
+        left.keys() | right.keys(),
+        key=lambda p: (left.get(p) or right[p]).name.casefold(),
+    ):
+        x, y = left.get(path), right.get(path)
+        if (x and x.issue) or (y and y.issue):
+            state = "blocked"
+        elif not y:
+            state = "pc"
+        elif not x:
+            state = "device"
+        elif x.parts != y.parts:
+            state = "conflict"
+        elif not verify:
+            state = "unchecked"
+        elif all(a.digest(p) == b.digest(p) for p in x.parts):
+            state = "equal"
+        else:
+            state = "conflict"
+        result[path] = state
+    return result
+
+
+def export(rows, fmt):
+    records = [r.record() for r in rows]
+    if fmt == "json":
+        return json.dumps(records, ensure_ascii=False, indent=2)
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=Game("x/a", 0).record().keys())
+    writer.writeheader()
+    for rec in records:
+        writer.writerow(
+            {
+                k: "'" + v
+                if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@"))
+                else v
+                for k, v in rec.items()
+            }
+        )
+    return out.getvalue()
+
+
+def image_bytes(raw, width=900, fmt="PNG", target=None):
+    from PIL import Image, ImageOps
+
+    with Image.open(io.BytesIO(raw)) as im:
+        if im.width * im.height > 20000000 or im.format not in (
+            "PNG",
+            "JPEG",
+            "WEBP",
+            "BMP",
+        ):
+            raise ValueError("Usa una imagen PNG, JPG, WebP o BMP de hasta 20 MP")
+        im = ImageOps.exif_transpose(im)
+        if target:
+            im = ImageOps.fit(im, target, method=Image.Resampling.LANCZOS)
+        else:
+            im.thumbnail((width, width), Image.Resampling.LANCZOS)
+        output = io.BytesIO()
+        im.convert("RGBA" if fmt == "PNG" else "RGB").save(
+            output, format=fmt, quality=94
+        )
+        return output.getvalue()
+
+
+def apply_metadata(store, system, changes, replace=False, expected=...):
+    """One gamelist commit per system. Unrelated elements, folders and attributes survive."""
+    xml = system + "/gamelist.xml"
+    old = store.optional(xml)
+    if expected is not ... and expected != old:
+        raise ValueError("La lista cambió durante la edición. Actualiza la biblioteca.")
+    doc = parse(old)
+    nodes = index(doc)
+    changed = 0
+    for path, values, pictures in changes:
+        folder, name = relative(path).split("/", 1)
+        if folder != system or not stat.S_ISREG(store.stat(path).st_mode):
+            raise ValueError(path)
+        node = nodes.get(name)
+        if node is None:
+            node = ET.SubElement(doc, "game")
+            ET.SubElement(node, "path").text = "./" + name
+            nodes[name] = node
+        for key, val in (values | pictures).items():
+            if (
+                key not in FIELDS
+                or val in ("", None)
+                or ((node.findtext(key) or "").strip() and not replace)
+            ):
+                continue
+            if key == "rating" and not 0 <= float(val) <= 1:
+                raise ValueError("rating 0…1")
+            if key in MEDIA:
+                blob = image_bytes(val, 260 if key == "thumbnail" else 900)
+                dest = "media/pocket/" + hashlib.sha256(blob).hexdigest() + ".png"
+                existing = store.optional(system + "/" + dest)
+                if existing is None:
+                    store.put(system + "/" + dest, io.BytesIO(blob))
+                elif existing != blob:
+                    raise ValueError("Colisión en portada")
+                val = "./" + dest
+            element = node.find(key)
+            if element is None:
+                element = ET.SubElement(node, key)
+            element.text = str(val)
+            changed += 1
+    if changed:
+        data = ET.tostring(doc, encoding="utf-8", xml_declaration=True)
+        parse(data)
+        store.edit(xml, old, data)
+    return changed
+
+
+def plan(source, target, rows, other, paths, metadata=True):
+    """Build only additive operations. Refuse conflicts and partial sets."""
+    if source.identity == target.identity or (
+        not source.sftp
+        and not target.sftp
+        and (
+            Path(source.root).is_relative_to(target.root)
+            or Path(target.root).is_relative_to(source.root)
+        )
+    ):
+        raise ValueError("Elige dos bibliotecas independientes")
+    files = {}
+    edits = {}
+    for path in paths:
+        game = rows.get(path)
+        if not game or game.issue:
+            raise ValueError(f"No se puede copiar {path}")
+        dest = other.get(path)
+        if dest:
+            if (
+                dest.issue
+                or game.parts != dest.parts
+                or any(source.digest(p) != target.digest(p) for p in game.parts)
+            ):
+                raise ValueError("Conflicto: " + path)
+        else:
+            for part, size in game.parts.items():
+                if part in files:
+                    continue
+                target.path(part)
+                try:
+                    target.stat(part)
+                except FileNotFoundError:
+                    files[part] = size
+                else:
+                    raise ValueError("Ya existe: " + part)
+        if metadata:
+            keep = (
+                "name",
+                "desc",
+                "rating",
+                "genre",
+                "players",
+                "developer",
+                "publisher",
+                "releasedate",
+            )
+            values = {
+                k: game.data[k]
+                for k in keep
+                if game.data.get(k) and not (dest and dest.data.get(k))
+            }
+            art = {k: v for k, v in game.art.items() if not (dest and dest.data.get(k))}
+            if values or art:
+                system = game.system
+                if system not in edits:
+                    index(parse(target.optional(system + "/gamelist.xml")))
+                edits.setdefault(system, []).append((path, values, art))
+    return files, edits
+
+
+def execute(source, target, operations, progress=lambda _: None):
+    files, edits = operations
+    for path, size in files.items():
+        progress(path)
+        if source.stat(path).st_size != size:
+            raise ValueError("Tamaño modificado: " + path)
+        with source.open(path) as f:
+            target.put(path, f)
+    for system, items in edits.items():
+        progress(system + "/gamelist.xml")
+        apply_metadata(
+            target,
+            system,
+            (
+                (p, v, {k: source.read(r) for k, r in art.items()})
+                for p, v, art in items
+            ),
+        )

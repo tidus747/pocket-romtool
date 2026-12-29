@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pocket-romtool"
+version = "0.1.0"
+description = "Compare, curate and sync EmulationStation libraries over SSH or mounted storage"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "GPL-3.0-only"
+dependencies = ["PySide6-Essentials>=6.7,<7", "paramiko>=4,<6", "Pillow>=11"]
+
+[project.scripts]
+pocket-romtool = "pocket.cli:main"
+romtool = "pocket.cli:main"
+
+[tool.setuptools]
+packages = ["pocket"]

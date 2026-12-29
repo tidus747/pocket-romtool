@@ -1,0 +1,1 @@
+"""Pocket ROMtool • GPLv3."""

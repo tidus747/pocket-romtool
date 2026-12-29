@@ -1,0 +1,97 @@
+"""Explicit visual resources; never touch boot partitions or guess active themes."""
+
+import io
+import stat
+from pathlib import Path
+
+from PIL import Image
+
+from .catalog import image_bytes
+from .storage import relative
+
+FOLDERS = ("launchimages", "splash", "splashscreens", "themes")
+FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".bmp": "BMP"}
+
+
+def assets(store, folder="", depth=0):
+    for name, mode, _ in store.entries(folder):
+        if name.startswith("."):
+            continue
+        rel = relative(folder + "/" + name if folder else name)
+        if stat.S_ISDIR(mode) and (folder or name in FOLDERS) and depth < 10:
+            yield from assets(store, rel, depth + 1)
+        elif (
+            stat.S_ISREG(mode)
+            and Path(name).suffix.lower() in FORMATS
+            and (folder or Path(name).stem.lower() in ("splash", "loading", "logo"))
+        ):
+            yield rel
+
+
+def prepare(store, rel, raw):
+    if relative(rel).split("/")[0] not in FOLDERS and rel not in (
+        "splash.png",
+        "splash.bmp",
+        "loading.jpg",
+        "logo.bmp",
+    ):
+        raise ValueError("Recurso de solo lectura")
+    old = store.read(rel)
+    with Image.open(io.BytesIO(old)) as im:
+        if (
+            im.format != FORMATS[Path(rel).suffix.lower()]
+            or im.width * im.height > 20000000
+        ):
+            raise ValueError("Formato no compatible")
+        return old, image_bytes(raw, fmt=im.format, target=im.size)
+
+
+def theme_files(folder):
+    folder = Path(folder).resolve(strict=True)
+    files = []
+    for p in folder.rglob("*"):
+        if p.is_symlink():
+            raise ValueError("Enlace en el tema")
+        if not p.is_file():
+            continue
+        if p.suffix.lower() not in {
+            ".xml",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".bmp",
+            ".webp",
+            ".svg",
+            ".ttf",
+            ".otf",
+            ".wav",
+            ".ogg",
+            ".mp3",
+            ".md",
+            ".txt",
+        }:
+            raise ValueError("Recurso no admitido: " + p.name)
+        files.append(
+            (
+                p,
+                relative(
+                    "themes/" + folder.name + "/" + p.relative_to(folder).as_posix()
+                ),
+            )
+        )
+    if not any(p.name == "theme.xml" for p, _ in files):
+        raise ValueError("Falta theme.xml")
+    return files
+
+
+def install(store, files):
+    base = "/".join(files[0][1].split("/")[:2])
+    try:
+        store.stat(base)
+    except FileNotFoundError:
+        pass
+    else:
+        raise ValueError("El tema ya existe. Usa otro nombre.")
+    for p, dst in sorted(files, key=lambda pair: pair[0].suffix == ".xml"):
+        with p.open("rb") as f:
+            store.put(dst, f)

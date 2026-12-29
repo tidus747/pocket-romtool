@@ -1,0 +1,186 @@
+"""CLI uses the very same plans as the desktop."""
+
+import argparse
+import getpass
+import json
+import sys
+from collections import Counter, defaultdict
+from contextlib import ExitStack
+from pathlib import Path
+
+from .catalog import apply_metadata, compare, execute, export, plan, scan
+from .providers import download, lookup
+from .storage import Store, connect, probe
+
+
+def run(args):
+    with ExitStack() as stack:
+        ssh = None
+        if args.host:
+            if not args.user:
+                raise ValueError("--user requerido")
+            ssh = connect(
+                args.host,
+                args.user,
+                args.port,
+                getpass.getpass() if args.password else None,
+                args.key,
+            )
+            stack.callback(ssh.close)
+        if args.action == "probe":
+            if not ssh:
+                raise ValueError("Usa --host y --user")
+            print(probe(ssh))
+            return
+        if not args.root:
+            raise ValueError("Falta ROOT")
+        a = Store(args.root, ssh if not args.device else None)
+        stack.callback(a.close)
+        if args.action == "backups":
+            print(json.dumps(a.history(), indent=2))
+            return
+        if args.action == "restore":
+            if not args.id:
+                raise ValueError("--id requerido")
+            print(a.history()[args.id])
+            if args.apply:
+                a.restore(args.id)
+            return
+        left, issues = scan(a, args.system)
+        for msg in issues:
+            print(msg, file=sys.stderr)
+        rows = [
+            r
+            for r in left.values()
+            if (not args.missing or args.missing in r.missing)
+            and (not args.search or args.search.casefold() in r.name.casefold())
+            and (not args.favorites or r.data.get("favorite") == "true")
+            and (not args.never_played or r.data.get("playcount", "") in ("", "0"))
+        ]
+        if args.action in ("audit", "doctor", "scan"):
+            for system in sorted({r.system for r in rows}):
+                group = [r for r in rows if r.system == system]
+                print(
+                    system,
+                    len(group),
+                    dict(Counter(k for r in group for k in r.missing)),
+                )
+            print(f"{len(rows)} ROMs · {len(issues)} incidencias")
+        elif args.action == "list":
+            for r in rows:
+                print(r.name, r.system, r.path, ",".join(r.missing), sep="\t")
+        elif args.action == "export":
+            data = export(rows, args.format)
+            if args.output:
+                with Path(args.output).open(
+                    "x",
+                    encoding="utf-8-sig" if args.format == "csv" else "utf-8",
+                    newline="",
+                ) as out:
+                    out.write(data)
+            else:
+                print(data)
+        elif args.action == "duplicates":
+            groups = defaultdict(list)
+            for r in rows:
+                groups[r.size].append(r)
+            for group in groups.values():
+                if len(group) < 2:
+                    continue
+                hashes = defaultdict(list)
+                for r in group:
+                    hashes[tuple(a.digest(p) for p in r.parts)].append(r.path)
+                for paths in hashes.values():
+                    if len(paths) > 1:
+                        print(*paths, sep="\t")
+        elif args.action == "enrich":
+            if not args.path:
+                raise ValueError("Elige una ROM con --path sistema/archivo")
+            row = left[args.path]
+            options = lookup(row, args.provider)
+            for i, (name, values, url) in enumerate(options, 1):
+                print(i, name, values, url)
+            if args.apply:
+                if not 1 <= args.pick <= len(options):
+                    raise ValueError("Selecciona --pick N")
+                _, values, url = options[args.pick - 1]
+                pics = {
+                    k: True
+                    for k in ("image", "thumbnail")
+                    if url and not row.data.get(k)
+                }
+                if pics:
+                    pics = dict.fromkeys(pics, download(url))
+                print(
+                    apply_metadata(a, row.system, [(row.path, values, pics)]), "campos"
+                )
+        else:
+            if not args.device:
+                raise ValueError("--device requerido")
+            b = Store(args.device, ssh)
+            stack.callback(b.close)
+            right, errors = scan(b, args.system)
+            for msg in errors:
+                print(msg, file=sys.stderr)
+            states = compare(left, right, a, b, args.verify)
+            if args.action == "compare":
+                for path, state in states.items():
+                    print(state, path, sep="\t")
+                return
+            if args.pull:
+                a, b, left, right = b, a, right, left
+            paths = (
+                args.path
+                and [args.path]
+                or [p for p in left if p not in right and not left[p].issue]
+            )
+            if not args.path and any(
+                [args.search, args.missing, args.favorites, args.never_played]
+            ):
+                raise ValueError("sync admite --system o --path")
+            ops = plan(a, b, left, right, paths, not args.rom_only)
+            print(json.dumps(ops, ensure_ascii=False, indent=2))
+            if args.apply:
+                execute(a, b, ops, print)
+            else:
+                print("Simulación. Usa --apply para escribir.")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="pocket-romtool")
+    parser.add_argument(
+        "action",
+        nargs="?",
+        default="gui",
+        choices="gui scan list audit doctor export duplicates probe compare sync enrich backups restore".split(),
+    )
+    parser.add_argument("root", nargs="?")
+    for option in ("host", "user", "key", "device", "path", "id", "output", "search"):
+        parser.add_argument("--" + option)
+    for option in (
+        "apply",
+        "verify",
+        "pull",
+        "password",
+        "rom-only",
+        "favorites",
+        "never-played",
+        "demo",
+    ):
+        parser.add_argument("--" + option, action="store_true")
+    parser.add_argument("--port", type=int, default=22)
+    parser.add_argument("--pick", type=int, default=0)
+    parser.add_argument("--provider", choices=["libretro", "igdb"], default="libretro")
+    parser.add_argument("--system", action="append")
+    parser.add_argument("--format", choices=["csv", "json"], default="csv")
+    parser.add_argument("--missing", choices=["image", "thumbnail", "rating", "desc"])
+    args = parser.parse_args()
+    if args.action == "gui":
+        from .gui import launch
+
+        return launch(args)
+    try:
+        run(args)
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1

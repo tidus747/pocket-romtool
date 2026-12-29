@@ -1,0 +1,260 @@
+"""One rooted file API for a workstation, a mounted card or a verified SSH peer."""
+
+import ctypes
+import hashlib
+import io
+import json
+import os
+import stat
+import uuid
+from contextlib import suppress
+from pathlib import Path, PurePosixPath
+
+STATE = (
+    Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "pocket-romtool"
+)
+CHUNK = 1024 * 1024
+
+
+def relative(name):
+    if (
+        not name
+        or name.startswith("/")
+        or "\\" in name
+        or any(ord(c) < 32 for c in name)
+    ):
+        raise ValueError(f"Ruta no válida: {name!r}")
+    p = PurePosixPath(name)
+    if ".." in p.parts or not p.parts or name.startswith("~"):
+        raise ValueError(f"Ruta fuera de biblioteca: {name!r}")
+    return str(p)
+
+
+def connect(host, user, port=22, password=None, key=None):
+    """Only trust OpenSSH's existing pins. Never run shell text from the UI."""
+    import paramiko
+
+    ssh = paramiko.SSHClient()
+    ssh.load_system_host_keys()
+    ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
+    try:
+        ssh.connect(
+            host,
+            port=int(port),
+            username=user,
+            password=password or None,
+            key_filename=key or None,
+            timeout=10,
+            banner_timeout=10,
+            auth_timeout=15,
+        )
+        return ssh
+    except Exception:
+        ssh.close()
+        raise
+
+
+def probe(ssh):
+    command = """cat /etc/os-release
+uname -srmo
+command -v systemctl >/dev/null && systemctl --version | head -1
+for tool in apt apk pacman opkg nmcli networkctl emulationstation retroarch; do command -v "$tool"; done
+cat /proc/device-tree/model 2>/dev/null; echo
+df -Th 2>/dev/null || df -h
+for dir in /roms /roms2 /storage/roms /userdata/roms /boot /storage/.config/emulationstation/themes; do
+  if test -d "$dir"; then ls -ld "$dir"; fi
+done
+cat /sys/class/graphics/fb0/virtual_size 2>/dev/null"""
+    _, out, _err = ssh.exec_command(command, timeout=12)
+    return out.read(65536).decode(errors="replace").replace("\0", "")
+
+
+def stream_hash(f, writer=None):
+    h = hashlib.sha256()
+    while data := f.read(CHUNK):
+        if writer:
+            writer.write(data)
+        h.update(data)
+    return h.hexdigest()
+
+
+def publish_local(src, dst):
+    # Linux RENAME_NOREPLACE also works on cards without hard links.
+    libc = ctypes.CDLL(None, use_errno=True)
+    if hasattr(libc, "renameat2"):
+        if libc.renameat2(-100, os.fsencode(src), -100, os.fsencode(dst), 1):
+            err = ctypes.get_errno()
+            raise OSError(err, os.strerror(err), dst)
+    else:
+        os.link(src, dst)
+        os.unlink(src)
+
+
+class Store:
+    def __init__(self, root, ssh=None):
+        self.sftp = None
+        if not root or not str(root).strip():
+            raise ValueError("Elige la carpeta de ROMs")
+        if ssh:
+            if not str(root).startswith("/"):
+                raise ValueError("Se necesita ruta SSH absoluta")
+            self.sftp = ssh.open_sftp()
+            self.sftp.get_channel().settimeout(45)
+            self.root = self.sftp.normalize(str(root))
+            transport = ssh.get_transport()
+            self.identity = (
+                transport.get_remote_server_key().get_base64()
+                + "@"
+                + transport.get_username()
+                + ":"
+                + self.root
+            )
+        else:
+            self.root = str(Path(root).expanduser().resolve(strict=True))
+            self.identity = self.root
+        if self.root == "/" or not stat.S_ISDIR(self.stat("").st_mode):
+            raise ValueError("Elige una subcarpeta existente, no la raíz")
+        self.anchor = self.fingerprint()
+
+    def fingerprint(self):
+        st = self.stat("")
+        return getattr(st, "st_dev", None), getattr(st, "st_ino", None)
+
+    def close(self):
+        if self.sftp:
+            self.sftp.close()
+
+    def stat(self, rel):
+        p = self.root + ("/" + relative(rel) if rel else "")
+        return self.sftp.lstat(p) if self.sftp else os.lstat(p)
+
+    def path(self, rel, parents=False):
+        if self.fingerprint() != self.anchor:
+            raise OSError("Ha cambiado el montaje")
+        parts = relative(rel).split("/")
+        for i in range(len(parts)):
+            sub = "/".join(parts[: i + 1])
+            try:
+                mode = self.stat(sub).st_mode
+            except FileNotFoundError:
+                if parents and i < len(parts) - 1:
+                    (self.sftp.mkdir if self.sftp else os.mkdir)(self.root + "/" + sub)
+                    continue
+                break
+            if stat.S_ISLNK(mode) or not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+                raise ValueError(f"Enlace o archivo especial: {sub}")
+        return self.root + "/" + relative(rel)
+
+    def entries(self, folder=""):
+        p = self.path(folder) if folder else self.root
+        if self.sftp:
+            for a in self.sftp.listdir_attr(p):
+                if "/" not in a.filename:
+                    yield a.filename, a.st_mode, a.st_size
+        else:
+            with os.scandir(p) as it:
+                for a in it:
+                    s = a.stat(follow_symlinks=False)
+                    yield a.name, s.st_mode, s.st_size
+
+    def open(self, rel, mode="rb"):
+        path = self.path(rel)
+        return (self.sftp.open if self.sftp else open)(path, mode)
+
+    def read(self, rel, limit=24 * CHUNK):
+        with self.open(rel) as f:
+            data = f.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError(f"Demasiado grande: {rel}")
+            return data
+
+    def digest(self, rel):
+        with self.open(rel) as f:
+            return stream_hash(f)
+
+    def optional(self, rel):
+        try:
+            return self.read(rel)
+        except FileNotFoundError:
+            return None
+
+    def put(self, rel, source, previous=None):
+        """Stage, reread and publish. New files must never replace existing files."""
+        dst = self.path(rel, parents=True)
+        tmp = rel + "." + uuid.uuid4().hex + ".part"
+        temp = self.path(tmp)
+        with self.open(tmp, "wx" if self.sftp else "xb") as f:
+            try:
+                if self.sftp:
+                    f.set_pipelined(True)
+                checksum = stream_hash(source, f)
+                f.flush()
+                if not self.sftp:
+                    os.fsync(f.fileno())
+            except Exception:
+                f.close()
+                with suppress(OSError):
+                    (self.sftp.remove if self.sftp else os.unlink)(temp)
+                raise
+        try:
+            if self.digest(tmp) != checksum:
+                raise IOError("Verificación SHA-256 fallida")
+            if previous is None:
+                (self.sftp.rename if self.sftp else publish_local)(temp, dst)
+            else:
+                if self.read(rel) != previous:
+                    raise ValueError("El destino cambió. Vuelve a analizar.")
+                mode = stat.S_IMODE(self.stat(rel).st_mode) & 0o777
+                if stat.S_IMODE(self.stat(tmp).st_mode) != mode:
+                    (self.sftp.chmod if self.sftp else os.chmod)(temp, mode)
+                (self.sftp.posix_rename if self.sftp else os.replace)(temp, dst)
+        finally:
+            with suppress(FileNotFoundError, OSError):
+                (self.sftp.remove if self.sftp else os.unlink)(temp)
+        return checksum
+
+    def backups(self):
+        return STATE / "backups" / hashlib.sha256(self.identity.encode()).hexdigest()
+
+    def edit(self, rel, old, new):
+        if old == new:
+            return
+        folder = self.backups()
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        from datetime import datetime
+
+        ident = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        if old is not None:
+            with (folder / (ident + ".bak")).open("xb") as f:
+                f.write(old)
+        info = dict(
+            path=relative(rel),
+            after=hashlib.sha256(new).hexdigest(),
+            before=hashlib.sha256(old).hexdigest() if old is not None else None,
+        )
+        with (folder / (ident + ".json")).open("x") as f:
+            json.dump(info, f)
+        self.put(rel, io.BytesIO(new), old)
+        return ident
+
+    def history(self):
+        return {
+            p.stem: json.loads(p.read_text())
+            for p in sorted(self.backups().glob("*.json"), reverse=True)
+        }
+
+    def restore(self, ident):
+        info = self.history()[ident]
+        rel = info["path"]
+        current = self.read(rel)
+        if hashlib.sha256(current).hexdigest() != info["after"]:
+            raise ValueError("El archivo cambió desde esta copia. No se toca.")
+        if info["before"] is None:
+            if not rel.endswith("/gamelist.xml"):
+                raise ValueError("Solo se puede retirar una lista creada aquí")
+            (self.sftp.remove if self.sftp else os.unlink)(self.path(rel))
+        else:
+            data = (self.backups() / (ident + ".bak")).read_bytes()
+            if hashlib.sha256(data).hexdigest() != info["before"]:
+                raise ValueError("Copia dañada")
+            self.edit(rel, current, data)
