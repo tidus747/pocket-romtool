@@ -22,14 +22,13 @@ from PySide6.QtWidgets import (
 )
 
 from . import i18n, panels
+from .cards import open_cards, read_libraries
 from .catalog import (
     apply_metadata,
-    compare,
     execute,
     export,
     image_bytes,
     plan,
-    scan,
 )
 from .catalog import label as system_label
 from .custom import assets, install, prepare, theme_files
@@ -40,6 +39,7 @@ from .ui import (
     FIELDS,
     STATES,
     STYLE,
+    Activity,
     Connection,
     Dialog,
     Editor,
@@ -73,6 +73,8 @@ class Window(QMainWindow):
         self.setMinimumSize(1040, 610)
         self.pc = self.device = self.visual = self.ssh = None
         self.left, self.right, self.states, self.errors = {}, {}, {}, []
+        self.cards, self.views = [], []
+        self.resources = None
         self.system = None
         self.busy = False
         self.config_path = (
@@ -95,7 +97,7 @@ class Window(QMainWindow):
         switch = button("EN" if i18n.LANG == "es" else "ES", self.language)
         switch.setFixedWidth(44)
         s.addWidget(row(label("▣  Pocket", "brand"), None, switch))
-        s.addWidget(label(" R O M T O O L    /   0.2", "caps"))
+        s.addWidget(label(" R O M T O O L    /   0.2.1", "caps"))
         s.addSpacing(2)
         self.open_button = button(tr("＋  Abrir carpeta PC"), self.open_pc)
         s.addWidget(self.open_button)
@@ -103,6 +105,12 @@ class Window(QMainWindow):
         s.addWidget(self.conn)
         self.status = label(tr("Sin conexión"), "sub")
         s.addWidget(self.status)
+        self.card = QComboBox()
+        self.card.setMinimumContentsLength(8)
+        self.card.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.card.currentIndexChanged.connect(self.choose_card)
+        s.addWidget(self.card)
+        self.card.hide()
         s.addSpacing(3)
         s.addWidget(label(tr(" SISTEMAS"), "caps"))
         scroll = QScrollArea()
@@ -113,9 +121,9 @@ class Window(QMainWindow):
         s.addWidget(scroll, 1)
         for txt, fn in [
             (tr("Partidas y slots"), lambda: panels.open_saves(self)),
-            (tr("Imágenes y temas"), self.visuals),
-            (tr("Música del menú"), lambda: panels.music(self)),
-            ("Pocket Tools", lambda: panels.scripts(self)),
+            (tr("Imágenes y temas"), lambda: self.on_card(self.visuals)),
+            (tr("Música del menú"), lambda: self.on_card(lambda: panels.music(self))),
+            ("Pocket Tools", lambda: self.on_card(lambda: panels.scripts(self))),
             (tr("Copias y restauración"), self.backups),
             (tr("Diagnóstico XML"), self.doctor),
             (tr("Exportar CSV / JSON"), self.save),
@@ -237,6 +245,8 @@ class Window(QMainWindow):
             self.temp,
         )
         w.system = self.system
+        w.resources = self.resources
+        w.set_cards(self.cards, self.card.currentIndex())
         self.ssh = self.temp = None
         if w.temp:
             w.open_button.setEnabled(False)
@@ -246,7 +256,7 @@ class Window(QMainWindow):
         self.deleteLater()
         w.refresh(bool(w.temp))
 
-    def work(self, title, fn, done, owner=None):
+    def work(self, title, fn, done, owner=None, *, activity=False, cancellable=False):
         if self.busy:
             return
         self.busy = True
@@ -256,17 +266,64 @@ class Window(QMainWindow):
         self.bottom.setText(title + "…")
         job = Job(fn, self)
         self.job = job
+        dialog = Activity(owner.window(), title, job, cancellable) if activity else None
+        if dialog:
+            dialog.setEnabled(True)
+            dialog.show()
+        challenges = []
+        job.challenge.connect(challenges.append)
         result = []
         errors = []
         job.result.connect(result.append)
         job.failure.connect(errors.append)
-        job.step.connect(lambda s: self.bottom.setText(str(s)[:75]))
+        job.step.connect(
+            lambda s: self.bottom.setText(
+                self.bottom.fontMetrics().elidedText(
+                    str(s).replace("\n", " · "),
+                    Qt.ElideMiddle,
+                    max(260, self.bottom.width() - 8),
+                )
+            )
+        )
 
         def finish():
+            if dialog:
+                dialog.timer.stop()
+                dialog.accept()
+                dialog.deleteLater()
             self.busy = False
             owner.setEnabled(True)
             self.bottom.setText(tr("Listo"))
+            job.fn = None
             job.deleteLater()
+            if challenges:
+                challenge = challenges[0]
+                message = (
+                    str(challenge)
+                    + "\n\n"
+                    + tr(
+                        "Compara esta huella con la de la consola por otro medio. ¿Coincide y quieres guardarla para futuras conexiones?"
+                    )
+                )
+                if ask(owner, tr("Primera conexión SSH"), message):
+                    try:
+                        challenge.remember()
+                    except Exception as exc:
+                        return warn(owner, exc)
+                    self.work(
+                        title,
+                        fn,
+                        done,
+                        owner,
+                        activity=activity,
+                        cancellable=cancellable,
+                    )
+                return
+            if dialog and dialog.cancelled:
+                self.bottom.setText(
+                    tr("Lectura cancelada. Pulsa Actualizar para reintentar.")
+                )
+                return
             if errors:
                 return warn(owner, errors[0])
             try:
@@ -312,7 +369,9 @@ class Window(QMainWindow):
                 warn(self, exc)
 
     def login(self, c, password):
-        return connect(c["host"], c["user"], c["port"], password, c["key"])
+        return connect(
+            c["host"], c["user"], c["port"], password, c["key"], interactive=True
+        )
 
     def connect_dialog(self):
         if self.device:
@@ -322,36 +381,95 @@ class Window(QMainWindow):
                 return
             if self.ssh:
                 self.ssh.close()
-            self.ssh = self.device = self.visual = None
+            self.ssh = self.device = self.visual = self.resources = None
+            self.set_cards([])
             self.refresh()
             return
         dlg = Connection(self, self.config.get("last", {}))
-        if not dlg.exec():
-            return
+        dlg.on_connect = lambda: self.open_connection(dlg)
+        dlg.exec()
+        dlg.on_connect = None
+        dlg.deleteLater()
+
+    def open_connection(self, dlg):
         config = dlg.config()
         password = dlg.fields["password"].text()
 
-        def load(_):
+        def load(step):
+            step(config["host"] if not config["kind"] else config["root"])
             ssh = self.login(config, password) if not config["kind"] else None
             try:
-                dev = Store(config["root"], ssh)
-                vis = Store(config["visual"], ssh) if config["visual"] else dev
-                return ssh, dev, vis
+                step(" · ".join(filter(None, [config["root"], config["root2"]])))
+                cards = open_cards(config, ssh)
+                vis = Store(config["visual"], ssh) if config["visual"] else None
+                return ssh, cards, vis
             except Exception:
                 if ssh:
                     ssh.close()
                 raise
 
         def ready(result):
-            self.ssh, self.device, self.visual = result
+            self.ssh, cards, self.resources = result
+            self.set_cards(cards)
             self.config["last"] = config
             self.config.setdefault("profiles", {})[
                 config["profile"] or config["root"]
             ] = config
-            self.persist()
+            dlg.done(1)
+            try:
+                self.persist()
+            except OSError as exc:
+                warn(self, exc)
             self.refresh()
 
-        self.work(tr("Conectando"), load, ready)
+        self.work(tr("Conectando"), load, ready, dlg, activity=True)
+
+    @property
+    def combined(self):
+        return len(self.cards) == 2 and self.card.currentIndex() == 0
+
+    def on_card(self, action):
+        if self.combined:
+            return warn(self, tr("Elige SD 1 o SD 2 en el panel izquierdo."))
+        return action()
+
+    def set_cards(self, cards, index=0):
+        self.cards = cards
+        self.views = []
+        self.card.blockSignals(True)
+        self.card.clear()
+        if len(cards) == 2:
+            self.card.addItem(tr("Ambas tarjetas"))
+            for i, store in enumerate(cards, 1):
+                self.card.addItem(f"SD {i} · {store.root}")
+                self.card.setItemData(i, store.root, Qt.ToolTipRole)
+            self.card.setCurrentIndex(max(0, index))
+        self.card.setVisible(len(cards) == 2)
+        self.card.setToolTip(self.card.currentText())
+        self.card.blockSignals(False)
+        if cards:
+            self.device = cards[max(0, self.card.currentIndex() - 1)]
+            self.visual = self.resources or self.device
+
+    def choose_card(self, *_):
+        index = max(0, self.card.currentIndex())
+        if self.cards:
+            self.device = self.cards[max(0, index - 1)]
+            self.visual = self.resources or self.device
+            self.card.setToolTip(self.card.currentText())
+        if not self.views:
+            return
+        view = self.views[index]
+        self.right, self.states, self.errors = view.rows, view.states, view.errors
+        self.build_menu()
+        self.render()
+
+    def card_info(self, path):
+        if len(self.cards) != 2 or not self.views:
+            return ""
+        if not self.combined:
+            return f"SD {self.card.currentIndex()}" if path in self.right else ""
+        return " + ".join(f"SD {i}" for i in (1, 2) if path in self.views[i].rows)
 
     def refresh(self, verify=False):
         self.conn.setText(tr("Desconectar") if self.device else tr("Conectar R36"))
@@ -367,30 +485,22 @@ class Window(QMainWindow):
         )
         if self.temp:
             self.status.setText(tr("●  Demo temporal"))
-        self.status.setToolTip("\n".join(s.root for s in (self.pc, self.device) if s))
-        self.left, self.right, self.states = {}, {}, {}
+        cards = self.cards or ([self.device] if self.device else [])
+        self.status.setToolTip("\n".join(s.root for s in [self.pc, *cards] if s))
+        self.left, self.right, self.states, self.errors, self.views = {}, {}, {}, [], []
         self.render()
 
-        def load(progress):
-            progress(tr("Leyendo biblioteca local…"))
-            left, le = scan(self.pc) if self.pc else ({}, [])
-            progress(tr("Leyendo dispositivo…"))
-            right, re = scan(self.device) if self.device else ({}, [])
-            if verify:
-                progress(tr("Calculando SHA-256 en ambos lados…"))
-            return (
-                left,
-                right,
-                compare(left, right, self.pc, self.device, verify),
-                ["PC · " + v for v in le] + ["R36 · " + v for v in re],
-            )
-
         def ready(result):
-            self.left, self.right, self.states, self.errors = result
-            self.build_menu()
-            self.render()
+            self.left, self.views = result
+            self.choose_card()
 
-        self.work(tr("Analizando"), load, ready)
+        self.work(
+            tr("Analizando"),
+            lambda step: read_libraries(self.pc, cards, verify, step),
+            ready,
+            activity=True,
+            cancellable=True,
+        )
 
     def build_menu(self):
         from collections import Counter
@@ -419,7 +529,10 @@ class Window(QMainWindow):
         self.render()
 
     def preferred(self, p):
-        for store, rows in ((self.device, self.right), (self.pc, self.left))[
+        device = self.device
+        if self.combined and self.views and p not in self.views[1].rows:
+            device = self.cards[1]
+        for store, rows in ((device, self.right), (self.pc, self.left))[
             :: 1 if self.side.currentIndex() else -1
         ]:
             if p in rows:
@@ -448,6 +561,10 @@ class Window(QMainWindow):
         t.setUpdatesEnabled(False)
         t.clearContents()
         t.setRowCount(len(self.visible))
+        t.setColumnCount(6 if self.combined else 5)
+        if self.combined:
+            t.setHorizontalHeaderItem(5, QTableWidgetItem("SD"))
+            t.setColumnWidth(5, 54)
         for i, p in enumerate(self.visible):
             r = self.preferred(p)[1]
             st = self.states[p]
@@ -458,6 +575,11 @@ class Window(QMainWindow):
             gaps = " ".join(FIELDS[k][0] for k in r.missing)
             for j, value in enumerate(
                 [" " + r.name, r.system.upper(), STATES[st], score, gaps or "✓"]
+                + (
+                    [self.card_info(p).replace("SD ", "").replace(" + ", "+")]
+                    if self.combined
+                    else []
+                )
             ):
                 cell = QTableWidgetItem(value)
                 if j:
@@ -469,6 +591,7 @@ class Window(QMainWindow):
                                 COLORS[st],
                                 "#f7cf71",
                                 "#ffbc84" if gaps else "#a5ed8f",
+                                "#8bbaff",
                             ][j]
                         )
                     )
@@ -488,6 +611,8 @@ class Window(QMainWindow):
                 len(self.visible), len(self.left), len(self.right), len(self.errors)
             )
         )
+        if self.combined:
+            self.stats.setText(self.stats.text() + tr(" · Elige una SD para copiar"))
         if self.visible:
             t.selectRow(0)
         self.selection()
@@ -506,7 +631,9 @@ class Window(QMainWindow):
                 "{} seleccionados   ·   P portada   M miniatura   S sinopsis   N nota"
             ).format(len(paths))
         )
-        self.syncbtn.setEnabled(bool(paths and self.pc and self.device))
+        self.syncbtn.setEnabled(
+            bool(paths and self.pc and self.device and not self.combined)
+        )
         self.cover.clear()
         if not paths:
             for w in (self.name, self.path, self.meta, self.gaps, self.desc):
@@ -530,8 +657,9 @@ class Window(QMainWindow):
             + "   /   "
             + size(r.size)
         )
-        self.path.setText(r.path[:60])
-        self.path.setToolTip(r.path)
+        card = self.card_info(r.path)
+        self.path.setText((card + " · " if card else "") + r.path[:60])
+        self.path.setToolTip(store.root + "/" + r.path)
         desc = r.data.get("desc") or tr("Sin sinopsis")
         self.desc.setText((tr(desc) if self.temp else desc)[:148])
         self.desc.setToolTip(r.data.get("desc", ""))
@@ -620,7 +748,10 @@ class Window(QMainWindow):
                 )
                 out.write(
                     export(
-                        [self.preferred(p)[1] for p in self.visible], kind, comparison
+                        [self.preferred(p)[1] for p in self.visible],
+                        kind,
+                        comparison,
+                        self.card_info if len(self.cards) == 2 else None,
                     )
                 )
             self.bottom.setText(tr("Exportados {} títulos").format(len(self.visible)))
@@ -628,6 +759,8 @@ class Window(QMainWindow):
             warn(self, exc)
 
     def sync(self):
+        if self.combined:
+            return warn(self, tr("Elige SD 1 o SD 2 en el panel izquierdo."))
         a, b, left, right = self.pc, self.device, self.left, self.right
         if self.direction.currentIndex():
             a, b, left, right = b, a, right, left
@@ -679,13 +812,17 @@ class Window(QMainWindow):
         if not self.selected():
             return
         store, game = self.preferred(self.selected()[0])
+        if self.combined and store != self.pc:
+            return warn(self, tr("Elige SD 1 o SD 2 en el panel izquierdo."))
         if game.issue:
             return warn(self, game.issue)
 
         def open_editor(payload):
             art, xml = payload
             dlg = Editor(self, game, art)
-            dlg.setWindowTitle(tr("Editar en ") + ("PC" if store == self.pc else "R36"))
+            dlg.setWindowTitle(
+                tr("Editar en ") + ("PC" if store == self.pc else "R36 · " + store.root)
+            )
             if dlg.exec():
                 values = dlg.values()
                 changes = [(game.path, values, dlg.pics)]
@@ -717,6 +854,13 @@ class Window(QMainWindow):
             ]
             if s
         }
+        if len(self.cards) == 2:
+            stores.pop("R36", None)
+            if not self.resources:
+                stores.pop(tr("Recursos"), None)
+            stores.update(
+                {f"SD {i} · {st.root}": st for i, st in enumerate(self.cards, 1)}
+            )
         if not stores:
             return warn(self, tr("Abre una biblioteca."))
         name, ok = QInputDialog.getItem(

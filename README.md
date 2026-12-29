@@ -10,7 +10,7 @@
 
 </div>
 
-**0.2.0 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
+**0.2.1 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
 
 **English** · A local-first EmulationStation manager for Linux. Compare a PC library with a mounted card or an SSH/SFTP handheld, preview additive transfers, verify files and curate artwork. Try `uv run pocket-romtool --demo`. See the [English instructions](README.en.md). Device reports and translations are welcome. [Contributor guide](CONTRIBUTING.md).
 
@@ -18,24 +18,26 @@
 
 ### Debian 13
 
-[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/pocket-romtool_0.2.0-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.0)
+[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.1/pocket-romtool_0.2.1-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.1/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.1)
 
 Guarda ambos archivos en una misma carpeta del PC. Desde esa carpeta ejecuta primero la comprobación. Continúa solo si indica que el .deb es correcto.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.0-1_all.deb
+sudo apt install ./pocket-romtool_0.2.1-1_all.deb
 pocket-romtool --demo
 ```
+
+Si tienes la 0.2.0, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.0) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.0-1_all.deb`. La versión previa solo entiende una raíz.
 
 APT instala las dependencias del sistema. Abre **Pocket ROMtool** desde el menú de juegos o ejecuta `pocket-romtool` como usuario normal. El lanzador incluye una acción para la demo. Para escuchar audio en el PC puedes instalar `ffmpeg`. Con `sudo apt remove pocket-romtool` se desinstala la aplicación y se conservan los perfiles y copias de usuario.
 
 ### Otros escritorios Linux
 
-Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/pocket_romtool-0.2.0-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
+Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.1/pocket_romtool-0.2.1-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.0-py3-none-any.whl pocket-romtool --demo
+uvx --from ./pocket_romtool-0.2.1-py3-none-any.whl pocket-romtool --demo
 ```
 
 [Crear los paquetes](packaging/README.md)
@@ -57,10 +59,16 @@ Para trabajar con tu colección ejecuta `uv run pocket-romtool`. También puedes
 ## Conectar una R36
 
 1. **Abrir carpeta PC** apunta a la carpeta que contiene `gba/`, `psx/`, `snes/` y las demás carpetas de sistema. Se recorre cada sistema y se lee su `gamelist.xml` si existe. Para comparar, usa nombres de sistema y rutas relativas coincidentes.
-2. **SSH / SFTP** permite consultar el Linux en ejecución y elegir rutas de distintos montajes. Verifica primero la huella del servidor por un canal de confianza y conéctate una vez con `ssh usuario@equipo` en el PC. Se usa `~/.ssh/known_hosts`. Si cambia la clave, investiga el motivo. La aplicación rechaza claves desconocidas. Usa un agente, una clave privada o una contraseña para la sesión.
-3. En **Conectar R36** introduce el host, usuario y puerto reales. **Diagnóstico SSH** consulta distribución, kernel, herramientas, modelo, montajes, resolución si está disponible y directorios candidatos. No instala ni reinicia servicios. Usa **…** para explorar por SFTP y selecciona la raíz de ROMs. Puedes indicar otra carpeta de recursos. Los perfiles se guardan al conectar. Para cambiar, desconecta y vuelve a conectar.
+2. **SSH / SFTP** admite agente, clave privada o contraseña de sesión. Puedes conectar, explorar o ejecutar **Diagnóstico SSH** directamente. Si el equipo y puerto son nuevos, la app muestra el algoritmo y la huella SHA-256 antes de enviar credenciales. Contrástala por otra vía de confianza y acepta solo si coincide. Cancelar no guarda nada. La app consulta `~/.ssh/known_hosts` sin modificarlo. Las claves que apruebas se guardan en `$XDG_CONFIG_HOME/pocket-romtool/known_hosts` (por defecto `~/.config/pocket-romtool/known_hosts`). Si cambia la clave, la conexión se bloquea. Comprueba el equipo, su IP y si has reinstalado el firmware antes de revisar la entrada. La CLI requiere una clave conocida.
+3. En **Conectar R36** introduce equipo, puerto y usuario. **Diagnóstico SSH** muestra los montajes y las carpetas candidatas. Con **…** elige la raíz **ROMs · SD 1** y, si usas dos tarjetas, **ROMs · SD 2**. Por ejemplo, `/roms` y `/roms2` solo si coinciden con tus montajes. Deben ser carpetas distintas sin anidar. El campo **Recursos** es independiente y opcional. Se conservan los perfiles antiguos y se guarda la segunda ruta al conectar. Si falta una de las tarjetas, deja su campo vacío y usa la que esté disponible como primera raíz.
 4. **SD o USB montado** funciona si el PC ve la biblioteca como directorio. Apaga la consola antes de extraer una tarjeta. Evita montar una partición simultáneamente en los dos equipos. Para una primera carga grande usaría lector de tarjetas. Para mantenimiento incremental usaría SSH. No se implementa MTP.
 5. Antes de escribir, prueba en una copia de un solo sistema, comprueba el espacio disponible, cierra EmulationStation y evita ediciones concurrentes. Si el firmware no permite cerrar el frontend sin perder SSH, trabaja con la tarjeta desmontada de la consola. Al terminar, vuelve a abrir el frontend o expulsa la tarjeta desde el PC.
+
+### Dos tarjetas y progreso
+
+**Ambas tarjetas** reúne las rutas de los dos índices. La columna SD y el campo `device_card` de CSV/JSON indican el origen. Una misma ruta en ambas aparece una sola vez, marcada **1+2 · Revisar**. Selecciona **SD 1** o **SD 2** en el panel izquierdo para comparar cada copia, sincronizar, editar la consola o personalizarla. Cambiar de vista reutiliza el último análisis. Pulsa **Actualizar** tras modificar archivos fuera de la aplicación. En **Partidas y slots**, el selector distingue los dos orígenes y sus historiales. La terminal trabaja con una raíz por ejecución.
+
+Durante el análisis verás la ruta, el sistema actual, un contador de ROMs y el tiempo transcurrido. La barra indica actividad. Tras cinco segundos sin cambios aparece el tiempo desde la última actualización. **Cancelar lectura** espera a que termine la operación en curso y descarta el análisis parcial. Pulsa **Actualizar** para repetirlo.
 
 ## Entender la vista
 

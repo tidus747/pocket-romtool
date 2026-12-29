@@ -1,8 +1,9 @@
 """Desktop controls and presentation."""
 
 from pathlib import Path
+from time import monotonic
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QTextEdit,
     QVBoxLayout,
@@ -23,6 +25,7 @@ from PySide6.QtWidgets import (
 from .catalog import image_bytes
 from .i18n import tr
 from .providers import download, lookup
+from .trust import UnknownHost
 
 COLORS = {
     "pc": "#8bbaff",
@@ -73,6 +76,7 @@ QPushButton:hover, QComboBox:hover {background:#324255;}
 QPushButton:disabled {color:#728191;}
 QPushButton#primary {background:#b9fa79;color:#152417;font-weight:bold;border:0;padding:10px;}
 QPushButton#primary:hover {background:#d1ffa5;}
+QPushButton#primary:disabled {background:#25313a;color:#9daab9;}
 QPushButton#nav {text-align:left;background:transparent;border:none;padding:6px;color:#c5cfdd;}
 QPushButton#nav:checked {background:#304732;color:#c7ff90;font-weight:bold;}
 QPushButton#nav:hover {background:#273543;}
@@ -86,18 +90,40 @@ QToolTip {color:white;background:#202935;}
 """
 
 
+class Cancelled(Exception):
+    pass
+
+
 class Job(QThread):
     result = Signal(object)
     failure = Signal(str)
     step = Signal(str)
+    challenge = Signal(object)
 
     def __init__(self, fn, parent):
         super().__init__(parent)
         self.fn = fn
 
     def run(self):
+        last = 0
+        previous = ""
+
+        def update(text):
+            nonlocal last, previous
+            if self.isInterruptionRequested():
+                raise Cancelled
+            now = monotonic()
+            scope = text.partition("\n")[0]
+            if now - last >= 0.08 or ("\n" in text and scope != previous):
+                self.step.emit(text)
+                last, previous = now, scope
+
         try:
-            self.result.emit(self.fn(self.step.emit))
+            self.result.emit(self.fn(update))
+        except Cancelled:
+            pass
+        except UnknownHost as exc:
+            self.challenge.emit(exc)
         except Exception as exc:
             self.failure.emit(str(exc) or type(exc).__name__)
 
@@ -208,10 +234,78 @@ class Dialog(QDialog):
         self.layout_.addWidget(buttons)
 
 
+class Activity(Dialog):
+    """Show the current read even when the underlying dialog is modal."""
+
+    def __init__(self, parent, title, job, cancellable):
+        super().__init__(parent, title)
+        self.job = job
+        self.cancelled = False
+        self.setWindowFlag(Qt.WindowCloseButtonHint, False)
+        self.setWindowModality(Qt.WindowModal)
+        self.setFixedWidth(510)
+        self.detail = label(tr("Esperando respuesta…"))
+        self.detail.setWordWrap(True)
+        self.detail.setMinimumHeight(52)
+        self.layout_.addWidget(self.detail)
+        bar = QProgressBar()
+        bar.setRange(0, 0)
+        bar.setFixedHeight(8)
+        bar.setStyleSheet(
+            "QProgressBar {background:#283744;border:0} QProgressBar::chunk {background:#b9fa79}"
+        )
+        self.layout_.addWidget(bar)
+        self.clock = label("", "sub")
+        self.stop = button(tr("Cancelar lectura"), self.cancel)
+        self.stop.setVisible(cancellable)
+        self.layout_.addWidget(row(self.clock, None, self.stop))
+        self.start = self.last = monotonic()
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(500)
+        self.tick()
+        job.step.connect(self.update_detail)
+
+    def update_detail(self, message):
+        if not self.job.isInterruptionRequested():
+            self.last = monotonic()
+            fm = self.detail.fontMetrics()
+            self.detail.setText(
+                "\n".join(
+                    fm.elidedText(line, Qt.ElideMiddle, 460)
+                    for line in message.splitlines()[:3]
+                )
+            )
+            self.tick()
+
+    def tick(self):
+        now = monotonic()
+        elapsed = int(now - self.start)
+        idle = int(now - self.last)
+        text = tr("Tiempo") + f"  {elapsed // 60:02}:{elapsed % 60:02}"
+        if idle >= 5:
+            text += tr(" · sin novedades desde hace {} s").format(idle)
+        self.clock.setText(text)
+
+    def cancel(self):
+        self.cancelled = True
+        self.job.requestInterruption()
+        self.stop.setEnabled(False)
+        self.detail.setText(tr("Cancelando al terminar la lectura actual…"))
+
+    def reject(self):
+        if self.stop.isVisible() and self.stop.isEnabled():
+            self.cancel()
+
+
 class Connection(Dialog):
     def __init__(self, parent, config):
         super().__init__(parent, tr("Conectar biblioteca"))
+        self.on_connect = None
+        self.setMinimumWidth(530)
+        self.layout_.setSpacing(7)
         form = QFormLayout()
+        form.setVerticalSpacing(5)
         self.layout_.addLayout(form)
         profiles = parent.config.get("profiles", {})
         self.profiles = QComboBox()
@@ -229,7 +323,8 @@ class Connection(Dialog):
             ("user", tr("Usuario"), tr("Usuario de la consola")),
             ("key", tr("Clave privada"), tr("Opcional · agente SSH por defecto")),
             ("password", tr("Contraseña"), tr("Opcional · solo esta sesión")),
-            ("root", tr("Carpeta de ROMs"), tr("Ruta absoluta de la biblioteca")),
+            ("root", tr("ROMs · SD 1"), tr("Ruta absoluta de la biblioteca")),
+            ("root2", tr("ROMs · SD 2"), tr("Opcional · segunda tarjeta")),
             ("visual", tr("Recursos"), tr("Opcional · carpeta con themes o splash")),
         ]:
             field = self.fields[key] = line(
@@ -243,18 +338,19 @@ class Connection(Dialog):
                     field,
                     button("…", lambda k=key: self.browse(k)),
                 )
-                if key in ("key", "root", "visual")
+                if key in ("key", "root", "root2", "visual")
                 else field,
             )
         self.note = label(
             tr(
-                "Primero verifica la huella con OpenSSH. Usa Diagnóstico para localizar las carpetas sin escribir en la consola."
+                "Verifica la huella SSH al conectar por primera vez. Diagnóstico busca las rutas sin escribir en la consola."
             ),
             "sub",
         )
         self.note.setWordWrap(True)
         self.layout_.addWidget(self.note)
-        self.layout_.addWidget(button(tr("Diagnóstico SSH"), self.probe))
+        self.diagnostic = button(tr("Diagnóstico SSH"), self.probe)
+        self.layout_.addWidget(self.diagnostic)
         self.end(tr("Conectar"))
 
         def restore(i):
@@ -266,6 +362,12 @@ class Connection(Dialog):
         self.profiles.currentIndexChanged.connect(restore)
         self.kind.currentIndexChanged.connect(self.toggle)
         self.toggle()
+
+    def accept(self):
+        if self.on_connect:
+            self.on_connect()
+        else:
+            super().accept()
 
     def browse(self, key):
         if self.kind.currentIndex() or key == "key":
@@ -310,11 +412,12 @@ class Connection(Dialog):
                         )
                     )
 
-            self.parent().work(tr("Explorando"), load, pick, self)
+            self.parent().work(tr("Explorando"), load, pick, self, activity=True)
 
         show(start)
 
     def toggle(self):
+        self.diagnostic.setEnabled(not self.kind.currentIndex())
         for k in ("host", "port", "user", "key", "password"):
             self.fields[k].setEnabled(not self.kind.currentIndex())
 
@@ -333,16 +436,17 @@ class Connection(Dialog):
         parent = self.parent()
 
         def read(_):
-            with parent.login(self.config_cache, self.secret) as ssh:
+            with parent.login(self.config_cache, secret) as ssh:
                 return probe(ssh)
 
         self.config_cache = self.config()
-        self.secret = self.fields["password"].text()
+        secret = self.fields["password"].text()
         self.parent().work(
             tr("Diagnóstico"),
             read,
             lambda txt: self.parent().report(tr("Diagnóstico"), txt),
             self,
+            activity=True,
         )
 
 

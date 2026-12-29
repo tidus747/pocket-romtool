@@ -1,0 +1,82 @@
+"""Each card owns its own file namespace, game lists and backup identity."""
+
+from dataclasses import dataclass, replace
+from pathlib import PurePosixPath
+
+from .catalog import compare, scan, sort_key
+from .i18n import tr
+from .storage import Store
+
+
+def open_cards(config, ssh=None):
+    cards = []
+    try:
+        for field in ("root", "root2"):
+            if field == "root" or config.get(field):
+                cards.append(Store(config[field], ssh))
+        if len(cards) == 2:
+            a, b = [PurePosixPath(c.root) for c in cards]
+            if a.is_relative_to(b) or b.is_relative_to(a):
+                raise ValueError(
+                    tr("Las carpetas de ROMs deben ser distintas y no estar anidadas.")
+                )
+        return cards
+    except Exception:
+        for card in cards:
+            card.close()
+        raise
+
+
+@dataclass
+class Index:
+    rows: dict
+    states: dict
+    errors: list
+
+
+def read_libraries(pc, cards, verify, step):
+    def read(st, name):
+        def progress(message):
+            step(f"{name} · {st.root}\n{message}")
+
+        progress(tr("Leyendo carpetas…"))
+        rows, errors = scan(st, progress=progress)
+        return rows, [name + " · " + e for e in errors]
+
+    left, issues = read(pc, "PC") if pc else ({}, [])
+    views = []
+    for i, card in enumerate(cards, 1):
+        name = f"SD {i}" if len(cards) > 1 else "R36"
+        rows, errors = read(card, name)
+        states = compare(
+            left,
+            rows,
+            pc,
+            card,
+            verify,
+            lambda msg, name=name, card=card: step(f"{name} · {card.root}\n{msg}"),
+        )
+        views.append(Index(rows, states, issues + errors))
+    if not cards:
+        views.append(Index({}, compare(left, {}, pc, None), issues))
+    if len(cards) == 2:
+        # Keep a single comparison per relative path. Ambiguous entries have
+        # their own per-card views and cannot authorize a write in this one.
+        a, b = views
+        rows = b.rows | a.rows
+        errors = a.errors + b.errors[len(issues) :]
+        for path in a.rows.keys() & b.rows.keys():
+            warning = tr("En ambas tarjetas. Elige SD 1 o SD 2.")
+            errors.append(f"{path} · {warning}")
+            rows[path] = replace(rows[path], issue=warning)
+        states = {}
+        for path in sorted(
+            a.states.keys() | b.states.keys(),
+            key=lambda p: sort_key(left.get(p) or rows[p]),
+        ):
+            if path in a.rows and path in b.rows:
+                states[path] = "blocked"
+            else:
+                states[path] = (b if path in b.rows else a).states[path]
+        views.insert(0, Index(rows, states, errors))
+    return left, views

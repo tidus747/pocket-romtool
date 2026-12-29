@@ -52,7 +52,7 @@ def kind(extension):
     return extension.upper()
 
 
-def discover(store, games=None):
+def discover(store, games=None, progress=None):
     """Match exact content paths first, then unique basenames. Never merge disks."""
     exact = defaultdict(set)
     names = defaultdict(set)
@@ -65,6 +65,8 @@ def discover(store, games=None):
     def visit(folder, depth):
         if depth > 40:
             raise ValueError("Too many subdirectories")
+        if progress:
+            progress(store.root + "/" + folder)
         listing = list(store.entries(folder))
         regular = {n for n, m, _ in listing if stat.S_ISREG(m)}
         for name, mode, size in listing:

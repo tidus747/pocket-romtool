@@ -7,7 +7,6 @@ export XDG_STATE_HOME="$S/state"
 mkdir -p "$S/card/psx" "$S/card/ports" "$S/.ssh"
 ssh-keygen -q -t ed25519 -N '' -f "$S/host"
 ssh-keygen -q -t ed25519 -N '' -f "$S/client"
-echo "[127.0.0.1]:49352 $(cat "$S/host.pub")" >"$S/.ssh/known_hosts"
 cat >"$S/sshd_config" <<CONF
 HostKey $S/host
 ListenAddress 127.0.0.1
@@ -26,6 +25,46 @@ CONF
 server=$!
 trap 'kill "$server" 2>/dev/null || cat "$S/log"' EXIT
 sleep 1
+mkdir -p "$S/card2/gb"
+touch "$S/card/psx/Game.chd" "$S/card2/gb/Other.gb"
+PYTHONPATH=/usr/share/pocket-romtool python3 - <<'PY'
+from pathlib import Path
+import getpass
+import paramiko
+from pocket import trust
+from pocket.storage import connect
+from pocket.cards import open_cards, read_libraries
+home = Path.home()
+def login():
+    return connect("127.0.0.1",getpass.getuser(),49352,key=str(home/"client"),interactive=True)
+try:
+    login()
+except trust.UnknownHost as prompt:
+    assert prompt.address=="[127.0.0.1]:49352"
+    assert prompt.key.get_base64()==(home/"host.pub").read_text().split()[1]
+    assert not trust.pins().exists()
+    prompt.remember()
+else:
+    raise AssertionError("Expected first contact")
+with login() as ssh:
+    config={"root": str(home/"card"),"root2": str(home/"card2")}
+    cards=open_cards(config,ssh)
+    _,views=read_libraries(None,cards,False,print)
+    assert views[0].states=={"psx/Game.chd":"device","gb/Other.gb":"device"}
+    for c in cards:
+        c.close()
+original=trust.pins().read_bytes()
+trust.pins().write_text("[127.0.0.1]:49352 "+(home/"client.pub").read_text())
+try:
+    login()
+except ValueError as exc:
+    assert "SHA256:" in str(exc)
+else:
+    raise AssertionError("Changed host accepted")
+trust.pins().write_bytes(original)
+print("SSH first contact, two SFTP roots and changed host OK")
+PY
+echo "[127.0.0.1]:49352 $(cat "$S/host.pub")" >"$S/.ssh/known_hosts"
 args=(--host 127.0.0.1 --port 49352 --user "$(id -un)" --key "$S/client")
 printf 'original' > "$S/card/psx/Example.state3"
 printf 'preview' > "$S/card/psx/Example.state3.png"

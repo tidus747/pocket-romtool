@@ -7,7 +7,20 @@ if ! test -f /.dockerenv || ! test -d /src/dist; then
 fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
+useradd -m -p '*' tester
+if test -f /previous.deb; then
+    apt-get install -y --no-install-recommends /previous.deb
+    profile=/home/tester/.config/pocket-romtool/profiles.json
+    install -d -o tester -g tester /home/tester/.config/pocket-romtool
+    printf '%s\n' '{"last":{"root":"/roms","kind":0}}' > "$profile"
+    chown tester:tester "$profile"
+    cp "$profile" /tmp/original.json
+fi
 apt-get install -y --no-install-recommends /src/dist/*.deb
+if test -f /previous.deb; then
+    cmp /tmp/original.json "$profile"
+    echo "Upgrade OK, existing profile preserved"
+fi
 cd /tmp
 pocket-romtool --help
 romtool --help
@@ -15,7 +28,6 @@ dpkg --verify pocket-romtool
 apt-get install -y --no-install-recommends desktop-file-utils rsync openssh-server xvfb xauth fonts-dejavu-core
 desktop-file-validate /usr/share/applications/pocket-romtool.desktop
 dpkg-query -W python3-paramiko python3-pyside6.qtwidgets python3-pil
-useradd -m -p '*' tester
 mkdir -p /run/sshd
 runuser -u tester -- env PYTHONPATH=/usr/share/pocket-romtool QT_QPA_PLATFORM=xcb \
     xvfb-run -a python3 -m unittest discover -s /src/tests -v

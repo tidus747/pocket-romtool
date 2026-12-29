@@ -150,9 +150,11 @@ class Saves(Dialog):
 
         self.parent().work(
             tr("Buscando partidas"),
-            lambda _: (saves.discover(st, library), saves.history(st)),
+            lambda step: (saves.discover(st, library, step), saves.history(st)),
             done,
             self,
+            activity=True,
+            cancellable=True,
         )
 
     def render(self, *_):
@@ -314,7 +316,18 @@ class Saves(Dialog):
 
 def open_saves(window, selected=False):
     stores = {}
-    if window.device:
+    if len(window.cards) == 2:
+        for i, card in enumerate(window.cards, 1):
+            stores[f"SD {i} · {card.root}"] = (
+                card,
+                window.views[i].rows if window.views else {},
+            )
+        preferred = window.device
+        if selected and window.selected():
+            preferred = window.preferred(window.selected()[0])[0]
+        if preferred == window.cards[1]:
+            stores = dict(reversed(stores.items()))
+    elif window.device:
         stores["R36"] = (window.device, window.right)
     if window.pc:
         stores["PC"] = (window.pc, window.left)

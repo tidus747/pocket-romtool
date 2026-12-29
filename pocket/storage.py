@@ -32,14 +32,14 @@ def relative(name):
     return str(p)
 
 
-def connect(host, user, port=22, password=None, key=None):
-    """Only trust OpenSSH's existing pins. Never run shell text from the UI."""
+def connect(host, user, port=22, password=None, key=None, *, interactive=False):
     import paramiko
 
+    from . import trust
+
     ssh = paramiko.SSHClient()
-    ssh.load_system_host_keys()
-    ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
     try:
+        trust.configure(ssh, host, int(port), interactive)
         ssh.connect(
             host,
             port=int(port),
@@ -49,8 +49,18 @@ def connect(host, user, port=22, password=None, key=None):
             timeout=10,
             banner_timeout=10,
             auth_timeout=15,
+            channel_timeout=25,
         )
         return ssh
+    except paramiko.BadHostKeyException as exc:
+        ssh.close()
+        raise ValueError(
+            tr("La clave SSH ha cambiado. Conexión bloqueada.")
+            + "\n"
+            + host
+            + "\n"
+            + trust.fingerprint(exc.key)
+        ) from exc
     except Exception:
         ssh.close()
         raise
@@ -81,9 +91,13 @@ for tool in rsync ssh nmcli nmtui connmanctl; do command -v "$tool"; done"""
     return out.read(65536).decode(errors="replace").replace("\0", "")
 
 
-def stream_hash(f, writer=None):
+def stream_hash(f, writer=None, progress=None):
     h = hashlib.sha256()
+    total = 0
     while data := f.read(CHUNK):
+        if progress:
+            total += len(data)
+            progress(total)
         if writer:
             writer.write(data)
         h.update(data)
@@ -180,9 +194,9 @@ class Store:
                 raise ValueError(tr("Demasiado grande: {}").format(rel))
             return data
 
-    def digest(self, rel):
+    def digest(self, rel, progress=None):
         with self.open(rel) as f:
-            return stream_hash(f)
+            return stream_hash(f, progress=progress)
 
     def optional(self, rel):
         try:

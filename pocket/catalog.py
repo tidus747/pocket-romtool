@@ -202,19 +202,31 @@ def sort_key(game):
     return "".join(c for c in normalized if not unicodedata.combining(c)), game.path
 
 
-def scan(store, systems=None):
+def scan(store, systems=None, progress=None):
     rows = {}
     errors = []
-    for system, mode, _ in store.entries():
-        if (
-            not stat.S_ISDIR(mode)
-            or system.startswith(".")
-            or system.lower() in SKIP
-            or (systems and system not in systems)
-        ):
-            continue
+    folders = [
+        name
+        for name, mode, _ in store.entries()
+        if stat.S_ISDIR(mode)
+        and not name.startswith(".")
+        and name.lower() not in SKIP
+        and (not systems or name in systems)
+    ]
+    for number, system in enumerate(sorted(folders), 1):
+
+        def report(stage, count, number=number, system=system):
+            if progress:
+                progress(f"{number}/{len(folders)} · {system} · {stage} · {count} ROMs")
+
         try:
-            files = dict(walk(store, system))
+            report(tr("Leyendo archivos"), len(rows))
+            files = {}
+            for path, size in walk(store, system):
+                files[path] = size
+                if len(files) % 100 == 0:
+                    report(tr("Leyendo archivos"), len(rows) + len(files))
+            report(tr("Leyendo fichas"), len(rows))
         except (ValueError, OSError) as exc:
             errors.append(f"{system}: {exc}")
             continue
@@ -270,15 +282,32 @@ def scan(store, systems=None):
                 except ValueError:
                     errors.append(tr("{}: valoración no válida").format(path))
             rows[path] = row
+            if len(rows) % 50 == 0:
+                report(tr("Leyendo fichas"), len(rows))
+        report(tr("Completado"), len(rows))
     return dict(sorted(rows.items(), key=lambda item: sort_key(item[1]))), errors
 
 
-def compare(left, right, a, b, verify=False):
+def compare(left, right, a, b, verify=False, progress=None):
     result = {}
-    for path in sorted(
+
+    def same_content(part):
+        if not progress:
+            return a.digest(part) == b.digest(part)
+
+        def report(total):
+            progress(f"SHA-256 · {part} · {total // CHUNK} MiB")
+
+        return a.digest(part, report) == b.digest(part, report)
+
+    paths = sorted(
         left.keys() | right.keys(),
         key=lambda p: sort_key(left.get(p) or right[p]),
-    ):
+    )
+    for n, path in enumerate(paths, 1):
+        if progress and (verify or n % 250 == 1):
+            stage = "SHA-256" if verify else tr("Comparando")
+            progress(f"{stage} · {n}/{len(paths)} · {path}")
         x, y = left.get(path), right.get(path)
         if (x and x.issue) or (y and y.issue):
             state = "blocked"
@@ -290,7 +319,7 @@ def compare(left, right, a, b, verify=False):
             state = "conflict"
         elif not verify:
             state = "unchecked"
-        elif all(a.digest(p) == b.digest(p) for p in x.parts):
+        elif all(same_content(p) for p in x.parts):
             state = "equal"
         else:
             state = "conflict"
@@ -298,14 +327,18 @@ def compare(left, right, a, b, verify=False):
     return result
 
 
-def export(rows, fmt, comparison=None):
+def export(rows, fmt, comparison=None, card_info=None):
     records = []
     fields = list(Game("x/a", 0).record())
     if comparison is not None:
         states, pc, device = comparison
         fields.extend(("sync_state", "pc_missing", "device_missing"))
+    if card_info:
+        fields.append("device_card")
     for game in rows:
         rec = game.record()
+        if card_info:
+            rec["device_card"] = card_info(game.path)
         if comparison is not None:
             p = game.path
             rec.update(

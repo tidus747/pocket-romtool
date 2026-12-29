@@ -1,4 +1,4 @@
-# Pocket ROMtool 0.2.0
+# Pocket ROMtool 0.2.1
 
 [Español](README.md) · [Website](https://tidus747.github.io/pocket-romtool/en.html) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
 
@@ -10,24 +10,26 @@ Compare a Linux PC library with an EmulationStation handheld over SSH/SFTP or mo
 
 ### Debian 13
 
-[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/pocket-romtool_0.2.0-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.0)
+[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.1/pocket-romtool_0.2.1-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.1/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.1)
 
 Save both files to the same folder on your PC. From that folder run the check first. Continue only if it reports OK for the .deb.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.0-1_all.deb
+sudo apt install ./pocket-romtool_0.2.1-1_all.deb
 pocket-romtool --lang en --demo
 ```
+
+Upgrading from 0.2.0? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.0) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.0-1_all.deb`. It only recognizes one root.
 
 APT installs the system dependencies. Open **Pocket ROMtool** from the Games menu or run `pocket-romtool` as a regular user. The desktop entry includes a demo action. For optional audio preview install `ffmpeg`. Remove with `sudo apt remove pocket-romtool`. User settings and backups stay in your home directory.
 
 ### Other Linux desktops
 
-Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/pocket_romtool-0.2.0-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
+Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.1/pocket_romtool-0.2.1-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.0-py3-none-any.whl pocket-romtool --lang en --demo
+uvx --from ./pocket_romtool-0.2.1-py3-none-any.whl pocket-romtool --lang en --demo
 ```
 
 [Build packages](packaging/README.md)
@@ -46,10 +48,16 @@ The demo uses temporary folders with 14 fictional titles, example saves and one 
 
 Remove `--demo` for real libraries. Click **ES / EN** to switch languages. Outside demo mode your choice is stored under `$XDG_CONFIG_HOME/pocket-romtool/language` (normally in `~/.config`). CLI flags and structured fields stay the same across languages.
 
+## Two cards and progress
+
+**Both cards** shows one row per relative path. The SD column and exported `device_card` field identify the source. Paths on both cards show **1+2** for review. Select **SD 1** or **SD 2** in the sidebar for a per-card comparison, transfers, handheld edits and customization. Switching cards uses the last scan. Refresh after external changes. Saves and histories are separate per source. Old profiles keep their original first root. The CLI targets one root per invocation.
+
+The activity window shows the current path, system, ROM count and elapsed time. After five seconds without an update it shows the time since the last event. **Cancel scan** discards partial results after the current read. Use **Refresh** to retry.
+
 ## Connect and compare
 
 1. **Open PC folder** expects one subfolder per system, such as gba, psx or snes, and optional per-system `gamelist.xml` files. Use matching relative paths on both sides.
-2. **Connect R36** accepts mounted storage or SSH. For SSH, independently verify your device’s host fingerprint and connect once using OpenSSH. Unknown or changed host keys are rejected. Use your agent, key file or a session password. Passwords are excluded from saved profiles. **SSH diagnostics** reads system information, mount points, candidate RetroArch settings, script paths and tools. Use the browse buttons to select the actual ROM and optional artwork roots. Never point them at bootloader partitions.
+2. **Connect R36** accepts mounted storage or SSH. Browse, connect or run **SSH diagnostics** directly. On first contact verify the displayed SHA-256 fingerprint independently before accepting. Cancelling leaves the host untrusted. The app reads `~/.ssh/known_hosts` without modifying it. Keys accepted in the app go to `$XDG_CONFIG_HOME/pocket-romtool/known_hosts` (normally under `~/.config`). Changed keys are blocked. The CLI requires a known key. Use your agent, a key file or a session password. Passwords are excluded from profiles. Pick the actual **ROMs · SD 1** folder and optionally **ROMs · SD 2**. Use `/roms` and `/roms2` only if they match your mounts. Roots must be distinct and non-nested. Keep the optional artwork path separate from bootloader partitions.
 3. Close the emulator and frontend before writes. Start with a spare copy of one system. Check free space first. For SD access, power down before removing the card and eject it before reinsertion. Never mount the same partition on two hosts at once.
 4. Search or filter by platform, status or missing metadata. **PC only** and **Device only** refer to relative paths. **Unverified** means the sizes match. **Verify** reads all matching files and compares SHA-256, which can be slow over Wi-Fi. **Identical** applies to game bytes. Metadata can differ. Conflicts and incomplete sets are blocked. Basic UTF-8 CUE, GDI and M3U sets are grouped with their tracks.
 5. Pick the copy direction, select rows with Ctrl or Shift and review the plan. Copies add absent ROMs and fill empty fields. Transfers never delete ROMs or propagate saves, favorites or statistics. Each file is verified and published separately. Interrupted batches can leave completed files or temporary data. Scan and verify before retrying.
