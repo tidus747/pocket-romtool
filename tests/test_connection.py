@@ -286,7 +286,8 @@ class ConnectionTests(unittest.TestCase):
         try:
             self.wait(lambda: "gba" in dialog.detail.text())
             self.assertTrue(dialog.stop.isEnabled())
-            with patch("pocket.ui.monotonic", return_value=dialog.last + 10):
+            # Test inside the displayed second, away from float truncation at its boundary.
+            with patch("pocket.ui.monotonic", return_value=dialog.last + 10.25):
                 dialog.tick()
             self.assertIn("10 s", dialog.clock.text())
             dialog.stop.click()
