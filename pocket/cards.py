@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
-from .catalog import compare, scan, sort_key
+from .catalog import compare, scan, sort_key, system_folders
 from .i18n import tr
 from .storage import Store
 
@@ -34,13 +34,23 @@ class Index:
     errors: list
 
 
-def read_libraries(pc, cards, verify, step):
+def available_systems(pc, cards, step):
+    """Offer the union of root directories without descending into them."""
+    found = set()
+    for store in [pc, *cards]:
+        if store:
+            step(store.root)
+            found.update(system_folders(store.entries()))
+    return found
+
+
+def read_libraries(pc, cards, verify, step, systems=None):
     def read(st, name):
         def progress(message):
             step(f"{name} · {st.root}\n{message}")
 
         progress(tr("Leyendo carpetas…"))
-        rows, errors = scan(st, progress=progress)
+        rows, errors = scan(st, systems=systems, progress=progress)
         return rows, [name + " · " + e for e in errors]
 
     left, issues = read(pc, "PC") if pc else ({}, [])

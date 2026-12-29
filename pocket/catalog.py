@@ -68,15 +68,30 @@ def title(path):
     ).strip()
 
 
-def walk(store, folder):
-    for name, mode, size in store.entries(folder):
+def system_folders(entries, systems=None):
+    return [
+        name
+        for name, mode, _ in entries
+        if stat.S_ISDIR(mode)
+        and not name.startswith(".")
+        and name.lower() not in SKIP
+        and (not systems or name in systems)
+    ]
+
+
+def walk(entries, folder):
+    # Finish each SFTP directory stream before opening the next one.
+    children = []
+    for name, mode, size in entries(folder):
         if name.startswith(".") or name.lower() in SKIP:
             continue
         rel = relative(folder + "/" + name)
         if stat.S_ISDIR(mode):
-            yield from walk(store, rel)
+            children.append(rel)
         elif stat.S_ISREG(mode) and name.lower().split(".")[-1] in EXT:
             yield rel, size
+    for child in children:
+        yield from walk(entries, child)
 
 
 def parse(raw):
@@ -141,12 +156,14 @@ class Game:
         )
 
 
-def bundles(store, files, errors):
+def bundles(store, files, errors, progress=None):
     edges = {}
-    for path in files:
+    for n, path in enumerate(files, 1):
         ext = Path(path).suffix.lower()
         if ext not in (".cue", ".m3u", ".gdi"):
             continue
+        if progress:
+            progress(tr("Leyendo pistas · {}/{} · {}").format(n, len(files), path))
         try:
             lines = store.read(path, CHUNK).decode("utf-8-sig").splitlines()
             if ext == ".cue":
@@ -183,7 +200,9 @@ def bundles(store, files, errors):
         return group
 
     complete = {}
-    for path in edges:
+    for n, path in enumerate(edges, 1):
+        if progress and n % 64 == 1:
+            progress(tr("Agrupando pistas · {}/{} · {}").format(n, len(edges), path))
         try:
             complete[path] = collect(path, set())
         except ValueError:
@@ -217,20 +236,29 @@ def scan(store, systems=None, progress=None):
         else:
             store.backend = "SSH + Python"
             return _scan(snapshot, systems, progress)
+    if progress and getattr(store, "sftp", None):
+        with store.scan_reader() as reader:
+            return _scan(store, systems, progress, reader)
     return _scan(store, systems, progress)
 
 
-def _scan(store, systems, progress):
+def _scan(store, systems, progress, reader=None):
+    def entries(folder=""):
+        if progress and folder:
+            progress(tr("Leyendo carpeta · {}").format(folder))
+        source = (
+            store.entries(folder)
+            if reader is None
+            else store.entry_stats(folder, reader)
+        )
+        for n, (name, mode, size, *_) in enumerate(source, 1):
+            if progress and n % 128 == 0:
+                progress(tr("{} · {} entradas").format(folder or "/", n))
+            yield name, mode, size
+
     rows = {}
     errors = []
-    folders = [
-        name
-        for name, mode, _ in store.entries()
-        if stat.S_ISDIR(mode)
-        and not name.startswith(".")
-        and name.lower() not in SKIP
-        and (not systems or name in systems)
-    ]
+    folders = system_folders(entries(), systems)
     for number, system in enumerate(sorted(folders), 1):
 
         def report(stage, count, number=number, system=system):
@@ -240,7 +268,7 @@ def _scan(store, systems, progress):
         try:
             report(tr("Leyendo archivos"), len(rows))
             files = {}
-            for path, size in walk(store, system):
+            for path, size in walk(entries, system):
                 files[path] = size
                 if len(files) % 100 == 0:
                     report(tr("Leyendo archivos"), len(rows) + len(files))
@@ -251,7 +279,7 @@ def _scan(store, systems, progress):
         broken = ""
         version = None
         try:
-            raw = store.optional(system + "/gamelist.xml")
+            raw = store.optional(system + "/gamelist.xml", progress=progress)
             version = hashlib.sha256(raw).hexdigest() if raw is not None else None
             nodes = index(parse(raw))
         except (ET.ParseError, ValueError, OSError, LookupError) as exc:
@@ -262,7 +290,7 @@ def _scan(store, systems, progress):
             if system + "/" + name not in files:
                 errors.append(tr("{}/{}: sin ROM compatible").format(system, name))
         listings = {}
-        for path, parts, bad in bundles(store, files, errors):
+        for path, parts, bad in bundles(store, files, errors, progress):
             node = nodes.get(path.split("/", 1)[1])
             data = (
                 {k: (node.findtext(k) or "").strip() for k in FIELDS}
@@ -287,9 +315,7 @@ def _scan(store, systems, progress):
                     if parent not in listings:
                         listings[parent] = set()
                         listings[parent] = {
-                            n
-                            for n, m, s in store.entries(parent)
-                            if stat.S_ISREG(m) and s
+                            n for n, m, s in entries(parent) if stat.S_ISREG(m) and s
                         }
                     if Path(rel).name not in listings[parent]:
                         raise ValueError

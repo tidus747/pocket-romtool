@@ -53,7 +53,7 @@ def kind(extension):
     return extension.upper()
 
 
-def discover(store, games=None, progress=None):
+def discover(store, games=None, progress=None, *, systems=None):
     """Match exact content paths first, then unique basenames. Never merge disks."""
     exact = defaultdict(set)
     names = defaultdict(set)
@@ -92,6 +92,12 @@ def discover(store, games=None, progress=None):
         # Exhaust the directory before recursion. A screenshot may be listed
         # after its state, and the SFTP iterator owns the channel until EOF.
         for name, mode, size, modified in store.entry_stats(folder, reader):
+            if (
+                not folder
+                and systems
+                and (name not in systems or not stat.S_ISDIR(mode))
+            ):
+                continue
             if stat.S_ISREG(mode):
                 regular.add(name)
                 files += 1
@@ -240,7 +246,7 @@ def command(args, store):
         if args.apply:
             print("Recovery:", restore(store, args.id))
     else:
-        items = discover(store)
+        items = discover(store, systems=args.system)
         if args.path:
             items = [i for i in items if i.path == args.path]
             if not items:

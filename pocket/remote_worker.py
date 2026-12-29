@@ -60,22 +60,21 @@ def inventory(root, request):
         nonlocal remaining
         if depth > 64:
             raise ValueError("Depth limit")
+        if depth == 1:
+            send("dir", folder, [])
         children = []
         batch = []
         with os.scandir(fd) as entries:
             for entry in entries:
                 name = entry.name
-                if name.startswith("."):
+                if name.startswith(".") or (
+                    depth == 0 and systems and name not in systems
+                ):
                     continue
                 attrs = entry.stat(follow_symlinks=False)
                 is_dir = stat.S_ISDIR(attrs.st_mode)
-                if depth == 0:
-                    if (
-                        not is_dir
-                        or name.lower() in skip
-                        or (systems and name not in systems)
-                    ):
-                        continue
+                if depth == 0 and (not is_dir or name.lower() in skip):
+                    continue
                 if is_dir:
                     if name.lower() in skip and name.lower() not in art:
                         continue

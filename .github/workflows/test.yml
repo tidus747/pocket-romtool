@@ -41,10 +41,10 @@ jobs:
           cd dist
           sha256sum *.deb *.whl > SHA256SUMS
           cat SHA256SUMS
-      - name: Upgrade from 0.2.2, test GUI and SFTP, remove on Debian 13
+      - name: Upgrade from 0.2.3, test GUI and SFTP, remove on Debian 13
         run: |
-          curl -fsSL --retry 3 https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/pocket-romtool_0.2.2-1_all.deb -o /tmp/previous.deb
-          echo "8b77500d13436346fa275a2f965d19b907eaff49fea4264ffa247f6cb19a080e  /tmp/previous.deb" | sha256sum --check
+          curl -fsSL --retry 3 https://github.com/tidus747/pocket-romtool/releases/download/v0.2.3/pocket-romtool_0.2.3-1_all.deb -o /tmp/previous.deb
+          echo "93603bd9f9570c5c76600b93519e428caf4d4a54cebf5267f8c4ff60676dfbba  /tmp/previous.deb" | sha256sum --check
           docker run --rm -v /tmp/previous.deb:/previous.deb:ro -v "$PWD:/src:ro" debian:13-slim bash /src/packaging/test-debian.sh
       - uses: actions/upload-artifact@v7
         with:

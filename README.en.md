@@ -1,4 +1,4 @@
-# Pocket ROMtool 0.2.3
+# Pocket ROMtool 0.2.4
 
 [Español](README.md) · [Website](https://tidus747.github.io/pocket-romtool/en.html) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
 
@@ -10,26 +10,26 @@ Compare a Linux PC library with an EmulationStation handheld over SSH/SFTP or mo
 
 ### Debian 13
 
-[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.3/pocket-romtool_0.2.3-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.3/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.3)
+[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.4/pocket-romtool_0.2.4-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.4/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.4)
 
 Save both files to the same folder on your PC. From that folder run the check first. Continue only if it reports OK for the .deb.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.3-1_all.deb
+sudo apt install ./pocket-romtool_0.2.4-1_all.deb
 pocket-romtool --lang en --demo
 ```
 
-Upgrading from 0.2.2? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.2) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.2-1_all.deb`.
+Upgrading from 0.2.3? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.3) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.3-1_all.deb`.
 
 APT installs the system dependencies. Open **Pocket ROMtool** from the Games menu or run `pocket-romtool` as a regular user. The desktop entry includes a demo action. For optional audio preview install `ffmpeg`. Remove with `sudo apt remove pocket-romtool`. User settings and backups stay in your home directory.
 
 ### Other Linux desktops
 
-Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.3/pocket_romtool-0.2.3-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
+Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.4/pocket_romtool-0.2.4-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.3-py3-none-any.whl pocket-romtool --lang en --demo
+uvx --from ./pocket_romtool-0.2.4-py3-none-any.whl pocket-romtool --lang en --demo
 ```
 
 [Build packages](packaging/README.md)
@@ -47,6 +47,18 @@ uv run pocket-romtool --lang en --demo
 The demo uses temporary folders with 14 fictional titles, example saves and one deliberate conflict. Select *Black Orbit* and review a PC-to-device copy. Use *Alpine Shift* to try a slot backup. Close the app to discard demo data. Exported files remain where you saved them.
 
 Remove `--demo` for real libraries. Click **ES / EN** to switch languages. Outside demo mode your choice is stored under `$XDG_CONFIG_HOME/pocket-romtool/language` (normally in `~/.config`). CLI flags and structured fields stay the same across languages.
+
+## Scan PlayStation or selected systems
+
+Under **Connect R36 → Systems**, type `psx` or comma-separated folder names such as `psx, gba`. Match the folder names exactly, including case. With the roots configured, click **Choose…** to list top-level folders on the PC and cards. Check the folders you want or click **PSX only**. Leave the field empty to include all systems.
+
+The profile remembers the selection. It limits scanning on the PC and both cards, including refresh, verification, comparison, export and the scan after a copy. Select a target card and review the copy plan for the selected games. Excluded systems stay out of the comparison.
+
+Change the selection under **Systems** in the sidebar. Individual system buttons below filter the loaded games. Use **Systems → All** to restore the full collection. During a scan, click **Choose systems…** to stop at the next cancellation checkpoint, discard partial results and open the picker.
+
+In **Saves and slots**, uncheck **Selected folders only** to include shared paths such as `saves/`. **Other folder** always scans the chosen directory in full. Backup history is preserved.
+
+Run `pocket-romtool --system psx` to start the desktop with a temporary selection. Repeat `--system` to include additional folders.
 
 ## SSH performance
 

@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import i18n, panels
-from .cards import open_cards, read_libraries
+from .cards import available_systems, open_cards, read_libraries
 from .catalog import (
     apply_metadata,
     execute,
@@ -46,6 +46,7 @@ from .ui import (
     Dialog,
     Editor,
     Job,
+    SystemPicker,
     ask,
     box,
     button,
@@ -163,6 +164,7 @@ class Window(QMainWindow):
             self.config = json.loads(self.config_path.read_text())
         except (OSError, ValueError):
             self.config = {}
+        self.systems = tuple(self.config.get("systems", ()))
         self.temp = None
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -175,7 +177,7 @@ class Window(QMainWindow):
         switch = button("EN" if i18n.LANG == "es" else "ES", self.language)
         switch.setFixedWidth(44)
         s.addWidget(row(label("▣  Pocket", "brand"), None, switch))
-        s.addWidget(label(" R O M T O O L    /   0.2.3", "caps"))
+        s.addWidget(label(" R O M T O O L    /   0.2.4", "caps"))
         s.addSpacing(2)
         self.open_button = button(tr("＋  Abrir carpeta PC"), self.open_pc)
         s.addWidget(self.open_button)
@@ -190,7 +192,9 @@ class Window(QMainWindow):
         s.addWidget(self.card)
         self.card.hide()
         s.addSpacing(3)
-        s.addWidget(label(tr(" SISTEMAS"), "caps"))
+        self.scope_button = button("", self.change_systems)
+        self.update_scope_button()
+        s.addWidget(self.scope_button)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -322,6 +326,7 @@ class Window(QMainWindow):
             self.temp,
         )
         w.system = self.system
+        w.systems = self.systems
         w.resources = self.resources
         w.preview_store = self.preview_store
         w.set_cards(self.cards, self.card.currentIndex())
@@ -344,6 +349,7 @@ class Window(QMainWindow):
         activity=False,
         cancellable=False,
         inline=None,
+        allow_scope=False,
     ):
         if self.busy:
             return
@@ -360,6 +366,8 @@ class Window(QMainWindow):
             else None
         )
         if dialog:
+            if allow_scope:
+                dialog.offer_systems()
             dialog.setEnabled(True)
             dialog.show()
         challenges = []
@@ -410,12 +418,15 @@ class Window(QMainWindow):
                         activity=activity,
                         cancellable=cancellable,
                         inline=inline,
+                        allow_scope=allow_scope,
                     )
                 return
             if dialog and dialog.cancelled:
                 self.bottom.setText(
                     tr("Lectura cancelada. Pulsa Actualizar para reintentar.")
                 )
+                if dialog.change_scope:
+                    self.change_systems()
                 return
             if errors:
                 return warn(owner, errors[0])
@@ -448,6 +459,62 @@ class Window(QMainWindow):
         self.config_path.parent.mkdir(parents=True, exist_ok=True)
         self.config_path.write_text(json.dumps(self.config, indent=2))
 
+    def update_scope_button(self):
+        text = ", ".join(self.systems) or tr("Todos")
+        self.scope_button.setToolTip(tr("Elegir sistemas") + " · " + text)
+        short = self.scope_button.fontMetrics().elidedText(text, Qt.ElideRight, 72)
+        self.scope_button.setText(tr("Sistemas · {}…").format(short))
+
+    def pick_systems(self, owner, current, apply, config=None, secret=""):
+        def load(step):
+            if not config:
+                cards = self.cards or ([self.device] if self.device else [])
+                return available_systems(self.pc, cards, step)
+            if not config["root"]:
+                return set()
+            step(config["root"])
+            ssh = self.login(config, secret) if not config["kind"] else None
+            cards = []
+            try:
+                cards = open_cards(config, ssh)
+                return available_systems(self.pc, cards, step)
+            finally:
+                for card in cards:
+                    card.close()
+                if ssh:
+                    ssh.close()
+
+        def show(names):
+            dlg = SystemPicker(owner, names, current)
+            if dlg.exec():
+                apply(dlg.systems)
+            dlg.deleteLater()
+
+        self.work(
+            tr("Buscando sistemas"), load, show, owner, activity=True, cancellable=True
+        )
+
+    def change_systems(self):
+        def apply(names):
+            self.systems = tuple(names)
+            self.system = None
+            self.query.clear()
+            self.filter.setCurrentIndex(0)
+            self.pending.setCurrentIndex(0)
+            self.config["systems"] = names
+            if self.cards and not self.temp and (last := self.config.get("last")):
+                last["systems"] = names
+                self.config.setdefault("profiles", {})[
+                    last.get("profile") or last["root"]
+                ] = last
+            try:
+                self.persist()
+            except OSError as exc:
+                warn(self, exc)
+            self.refresh()
+
+        self.pick_systems(self.centralWidget(), self.systems, apply)
+
     def open_pc(self):
         p = QFileDialog.getExistingDirectory(
             self, tr("Biblioteca local"), self.config.get("pc", "")
@@ -479,14 +546,19 @@ class Window(QMainWindow):
             self.set_cards([])
             self.refresh()
             return
-        dlg = Connection(self, self.config.get("last", {}))
+        dlg = Connection(
+            self, dict(self.config.get("last", {}), systems=list(self.systems))
+        )
         dlg.on_connect = lambda: self.open_connection(dlg)
         dlg.exec()
         dlg.on_connect = None
         dlg.deleteLater()
 
     def open_connection(self, dlg):
-        config = dlg.config()
+        try:
+            config = dlg.config()
+        except ValueError as exc:
+            return warn(dlg, exc)
         password = dlg.fields["password"].text()
 
         def load(step):
@@ -505,6 +577,9 @@ class Window(QMainWindow):
         def ready(result):
             self.ssh, cards, self.resources = result
             self.set_cards(cards)
+            self.systems = tuple(config["systems"])
+            self.config["systems"] = config["systems"]
+            self.system = None
             self.config["last"] = config
             self.config.setdefault("profiles", {})[
                 config["profile"] or config["root"]
@@ -566,6 +641,8 @@ class Window(QMainWindow):
         return " + ".join(f"SD {i}" for i in (1, 2) if path in self.views[i].rows)
 
     def refresh(self, verify=False):
+        self.update_scope_button()
+        systems = self.systems
         self.conn.setText(tr("Desconectar") if self.device else tr("Conectar R36"))
         self.status.setText(
             "●  "
@@ -585,6 +662,7 @@ class Window(QMainWindow):
         self.cover_cache.clear()
         self.left, self.right, self.states, self.errors, self.views = {}, {}, {}, [], []
         self.render()
+        self.clear_menu()
 
         def ready(result):
             self.left, self.views = result
@@ -599,14 +677,27 @@ class Window(QMainWindow):
                     "\n".join(f"{c.root} · {c.backend}" for c in cards)
                 )
             self.choose_card()
+            if systems and not any(view.states for view in self.views):
+                self.bottom.setText(
+                    tr(
+                        "Sin juegos para la selección. Revisa los nombres de carpeta en Sistemas."
+                    )
+                )
 
         self.work(
             tr("Analizando"),
-            lambda step: read_libraries(self.pc, cards, verify, step),
+            lambda step: read_libraries(self.pc, cards, verify, step, systems),
             ready,
             activity=True,
             cancellable=True,
+            allow_scope=True,
         )
+
+    def clear_menu(self):
+        while self.links.count():
+            widget = self.links.takeAt(0).widget()
+            if widget:
+                widget.deleteLater()
 
     def build_menu(self):
         from collections import Counter
@@ -614,12 +705,15 @@ class Window(QMainWindow):
         counts = Counter(p.split("/", 1)[0] for p in self.states)
         if self.system not in counts:
             self.system = None
-        while self.links.count():
-            w = self.links.takeAt(0).widget()
-            if w:
-                w.deleteLater()
+        self.clear_menu()
         for system in [None] + sorted(counts, key=system_label):
-            title = system_label(system) if system else tr("Todos")
+            title = (
+                system_label(system)
+                if system
+                else tr("Cargados")
+                if self.systems
+                else tr("Todos")
+            )
             n = counts[system] if system else len(self.states)
             btn = button(
                 f"{title}   {n}", lambda v=system: self.choose_system(v), "nav"
@@ -1146,6 +1240,7 @@ def setup_demo(window):
 
     window.open_button.setEnabled(False)
     window.conn.setEnabled(False)
+    window.systems = ()
     window.temp = tempfile.TemporaryDirectory()
     root = Path(window.temp.name)
     storage.STATE = root / "state"
@@ -1163,6 +1258,9 @@ def launch(args):
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     w = Window()
+    if args.system:
+        w.systems = tuple(args.system)
+        w.update_scope_button()
     w.show()
     if args.demo:
         setup_demo(w)

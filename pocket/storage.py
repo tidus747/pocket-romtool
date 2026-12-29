@@ -228,13 +228,25 @@ class Store:
                 raise
         return f
 
-    def read(self, rel, limit=24 * CHUNK):
+    def read(self, rel, limit=24 * CHUNK, *, progress=None):
         with self.open(rel) as f:
             if self.sftp:
                 size = f.stat().st_size
                 if size is not None and 65536 < size <= limit:
                     f.prefetch(file_size=size, max_concurrent_requests=16)
-            data = f.read(limit + 1)
+            if self.sftp and progress and size and size > CHUNK:
+                buf = io.BytesIO()
+                while buf.tell() <= limit:
+                    progress(
+                        f"{rel} · {buf.tell() // CHUNK}/{(size + CHUNK - 1) // CHUNK} MiB"
+                    )
+                    block = f.read(min(CHUNK, limit + 1 - buf.tell()))
+                    if not block:
+                        break
+                    buf.write(block)
+                data = buf.getvalue()
+            else:
+                data = f.read(limit + 1)
             if len(data) > limit:
                 raise ValueError(tr("Demasiado grande: {}").format(rel))
             return data
@@ -273,9 +285,9 @@ class Store:
         with self.open(rel, read_ahead=progress is None) as f:
             return stream_hash(f, progress=progress)
 
-    def optional(self, rel):
+    def optional(self, rel, *, progress=None):
         try:
-            return self.read(rel)
+            return self.read(rel, progress=progress) if progress else self.read(rel)
         except FileNotFoundError:
             return None
 

@@ -114,6 +114,37 @@ with login() as ssh:
     assert remote_card.backend=="SSH + Python"
     remote_card.put("psx/Extra.zip",io.BytesIO(b"X"*1200000))
     assert remote_card.read("psx/Extra.zip")==b"X"*1200000
+    # A large XML and an unrelated system on a second card. Verify both
+    # paths, including cancellation partway through an SFTP directory.
+    from pocket.cards import available_systems
+    from pocket.ui import Cancelled
+
+    (sample/"gba").mkdir()
+    (sample/"gba/Ignore.gba").write_bytes(b"not PSX")
+    xml = sample/"psx/gamelist.xml"
+    xml.write_bytes(xml.read_bytes().replace(b"<gameList>", b"<gameList>"+b" "*(2*1024*1024)))
+    assert available_systems(pc,[remote_card,cards[1]],lambda _:None)=={"psx","gb","gba"}
+    for accelerated in (True,False):
+        remote_card.fast=accelerated
+        messages=[]
+        _,views=read_libraries(pc,[remote_card,cards[1]],False,messages.append,["psx"])
+        assert len(views[1].rows)==502 and not views[2].rows
+        assert all(p.startswith("psx/") for p in views[0].states)
+        assert any("gamelist.xml" in m and "MiB" in m for m in messages)
+        assert not any("Ignore.gba" in m for m in messages)
+        assert remote_card.fast==accelerated
+    def cancel_scan(msg):
+        if "psx" in msg and "128" in msg:
+            raise Cancelled
+    try:
+        scan(remote_card,["psx"],cancel_scan)
+    except Cancelled:
+        pass
+    else:
+        raise AssertionError("Missing SFTP cancellation checkpoint")
+    assert len(scan(remote_card,["psx"],lambda _:None)[0])==502
+    remote_card.fast=True
+    print("System filter OK, SSH + SFTP, XML progress, two cards, cancellation and retry")
     with patch.object(remote,"records",side_effect=remote.Unavailable):
         assert scan(remote_card)==scan(Store(sample))
     assert remote_card.backend=="SFTP"

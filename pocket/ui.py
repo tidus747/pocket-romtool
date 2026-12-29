@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QProgressBar,
     QPushButton,
@@ -22,7 +24,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .catalog import image_bytes
+from .catalog import LABELS, SKIP, image_bytes, label as system_label
+from .storage import relative
 from .i18n import tr
 from .providers import download, lookup
 from .trust import UnknownHost
@@ -80,6 +83,11 @@ QPushButton#primary:disabled {background:#25313a;color:#9daab9;}
 QPushButton#nav {text-align:left;background:transparent;border:none;padding:6px;color:#c5cfdd;}
 QPushButton#nav:checked {background:#304732;color:#c7ff90;font-weight:bold;}
 QPushButton#nav:hover {background:#273543;}
+QListWidget#systems {border:1px solid #334052;border-radius:6px;outline:0;}
+QListWidget#systems::item {padding:5px;}
+QListWidget#systems::item:selected {background:#253b33;color:white;}
+QListWidget#systems::indicator {width:13px;height:13px;border:1px solid #71869d;border-radius:3px;}
+QListWidget#systems::indicator:checked {background:#b9fa79;border:2px solid #527352;}
 QTableView {border:0;outline:0;selection-background-color:#253b33;selection-color:white;alternate-background-color:#141a21;}
 QTableView::item {border-bottom:1px solid #202934;padding:3px;}
 QHeaderView::section {background:#101419;border:none;border-bottom:1px solid #334052;color:#95a5b9;padding:7px 2px;font-size:11px;font-weight:bold;}
@@ -103,6 +111,7 @@ class Job(QThread):
     def __init__(self, fn, parent):
         super().__init__(parent)
         self.fn = fn
+        self.latest = None
 
     def run(self):
         last = 0
@@ -113,6 +122,7 @@ class Job(QThread):
             if self.isInterruptionRequested():
                 raise Cancelled
             now = monotonic()
+            self.latest = (now, text)
             scope = text.partition("\n")[0]
             if now - last >= 0.08 or ("\n" in text and scope != previous):
                 self.step.emit(text)
@@ -241,6 +251,7 @@ class Activity(Dialog):
         super().__init__(parent, title)
         self.job = job
         self.cancelled = False
+        self.change_scope = False
         if inline is None:
             self.setWindowFlag(Qt.WindowCloseButtonHint, False)
             self.setWindowModality(Qt.WindowModal)
@@ -269,6 +280,7 @@ class Activity(Dialog):
         self.layout_.addWidget(row(self.clock, None, self.stop))
         if inline is not None:
             self.layout_.addStretch()
+        self.shown = None
         self.start = self.last = monotonic()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
@@ -277,8 +289,15 @@ class Activity(Dialog):
         job.step.connect(self.update_detail)
 
     def update_detail(self, message):
-        if not self.cancelled:
-            self.last = monotonic()
+        self.tick()
+
+    def tick(self):
+        # If a slow read followed the last throttled signal immediately,
+        # display the actual stage rather than the previous directory.
+        latest = self.job.latest
+        if not self.cancelled and latest and latest is not self.shown:
+            self.shown = latest
+            self.last, message = latest
             fm = self.detail.fontMetrics()
             self.detail.setText(
                 "\n".join(
@@ -286,9 +305,6 @@ class Activity(Dialog):
                     for line in message.splitlines()[:3]
                 )
             )
-            self.tick()
-
-    def tick(self):
         now = monotonic()
         elapsed = int(now - self.start)
         idle = int(now - self.last)
@@ -297,8 +313,18 @@ class Activity(Dialog):
             text += tr(" · sin novedades desde hace {} s").format(idle)
         self.clock.setText(text)
 
+    def offer_systems(self):
+        self.choose = button(tr("Elegir sistemas…"), self.choose_instead)
+        self.layout_.addWidget(self.choose)
+
+    def choose_instead(self):
+        self.change_scope = True
+        self.cancel()
+
     def cancel(self):
         self.cancelled = True
+        if hasattr(self, "choose"):
+            self.choose.setEnabled(False)
         self.job.requestInterruption()
         self.stop.setEnabled(False)
         self.detail.setText(tr("Cancelando al terminar la lectura actual…"))
@@ -306,6 +332,91 @@ class Activity(Dialog):
     def reject(self):
         if self.stop.isVisible() and self.stop.isEnabled():
             self.cancel()
+
+
+def scope_names(text):
+    if not text.strip():
+        return []
+    names = [name.strip() for name in text.split(",")]
+    for name in names:
+        if not name or name.startswith(".") or "/" in name or name.lower() in SKIP:
+            raise ValueError(
+                tr("Usa nombres de carpetas de sistemas, por ejemplo psx, gba.")
+            )
+        relative(name)
+    return list(dict.fromkeys(names))
+
+
+class SystemPicker(Dialog):
+    """An empty scope means all. Only an explicit button can choose that here."""
+
+    def __init__(self, parent, names, current):
+        super().__init__(parent, tr("Elegir sistemas"))
+        self.resize(490, 500)
+        self.systems = list(current)
+        self.search = line("", tr("Buscar por sistema o carpeta…"))
+        self.layout_.addWidget(self.search)
+        self.folders = QListWidget()
+        self.folders.setObjectName("systems")
+        self.layout_.addWidget(self.folders)
+        self.items = {}
+        for name in sorted(
+            set(names or LABELS) | set(current), key=lambda s: (system_label(s), s)
+        ):
+            item = QListWidgetItem(f"{system_label(name)}   ·   {name}", self.folders)
+            item.setCheckState(Qt.Checked if name in current else Qt.Unchecked)
+            self.items[name] = item
+        self.summary = label("", "sub")
+        self.summary.setWordWrap(True)
+        self.layout_.addWidget(self.summary)
+        self.apply = button(
+            tr("Usar selección"), lambda: self.finish(self.checked()), "primary"
+        )
+        self.all = button(tr("Todos"), lambda: self.finish([]))
+        self.psx = button(tr("Solo PSX"), lambda: self.finish([self.playstation]))
+        self.playstation = next(
+            (name for name in self.items if name.lower() == "psx"), None
+        )
+        self.psx.setVisible(bool(self.playstation))
+        self.layout_.addWidget(
+            row(
+                button(tr("Cancelar"), self.reject),
+                self.all,
+                self.psx,
+                None,
+                self.apply,
+            )
+        )
+        self.search.textChanged.connect(self.filter_items)
+        self.folders.itemChanged.connect(self.update_selection)
+        self.apply.setDefault(True)
+        self.update_selection()
+
+    def checked(self):
+        return [
+            name for name, item in self.items.items() if item.checkState() == Qt.Checked
+        ]
+
+    def update_selection(self):
+        selected = self.checked()
+        self.apply.setEnabled(bool(selected))
+        text = ", ".join(selected)
+        self.summary.setToolTip(text)
+        self.summary.setText(
+            self.summary.fontMetrics().elidedText(
+                text, Qt.ElideRight, max(self.width() - 50, 350)
+            )
+            if selected
+            else tr("Marca las carpetas que quieres leer en el PC y en las tarjetas.")
+        )
+
+    def filter_items(self, text):
+        for item in self.items.values():
+            item.setHidden(text.casefold() not in item.text().casefold())
+
+    def finish(self, systems):
+        self.systems = systems
+        self.accept()
 
 
 class Connection(Dialog):
@@ -351,6 +462,13 @@ class Connection(Dialog):
                 if key in ("key", "root", "root2", "visual")
                 else field,
             )
+        self.scope = line(
+            ", ".join(config.get("systems", parent.systems)), tr("Todos · ej. psx, gba")
+        )
+        self.scope.setClearButtonEnabled(True)
+        form.addRow(
+            tr("Sistemas"), row(self.scope, button(tr("Elegir…"), self.pick_systems))
+        )
         self.note = label(
             tr(
                 "Verifica la huella SSH al conectar por primera vez. Diagnóstico busca las rutas sin escribir en la consola."
@@ -366,12 +484,28 @@ class Connection(Dialog):
         def restore(i):
             data = profiles[self.profiles.currentText()] if i else config
             self.kind.setCurrentIndex(data.get("kind", 0))
+            self.scope.setText(", ".join(data.get("systems", [])))
             for k, field in self.fields.items():
                 field.setText(data.get(k, "22" if k == "port" else ""))
 
         self.profiles.currentIndexChanged.connect(restore)
         self.kind.currentIndexChanged.connect(self.toggle)
         self.toggle()
+
+    def pick_systems(self):
+        parent = self.parent()
+        try:
+            config = self.config()
+        except ValueError as exc:
+            return warn(self, exc)
+        secret = self.fields["password"].text()
+        parent.pick_systems(
+            self,
+            config["systems"],
+            lambda names: self.scope.setText(", ".join(names)),
+            config,
+            secret,
+        )
 
     def accept(self):
         if self.on_connect:
@@ -388,7 +522,10 @@ class Connection(Dialog):
         from PySide6.QtWidgets import QInputDialog
 
         parent = self.parent()
-        config = self.config()
+        try:
+            config = self.config()
+        except ValueError as exc:
+            return warn(self, exc)
         secret = self.fields["password"].text()
         start = config[key] or "/"
 
@@ -434,6 +571,7 @@ class Connection(Dialog):
     def config(self):
         return dict(
             kind=self.kind.currentIndex(),
+            systems=scope_names(self.scope.text()),
             **{k: f.text().strip() for k, f in self.fields.items() if k != "password"},
         )
 
@@ -449,7 +587,10 @@ class Connection(Dialog):
             with parent.login(self.config_cache, secret) as ssh:
                 return probe(ssh)
 
-        self.config_cache = self.config()
+        try:
+            self.config_cache = self.config()
+        except ValueError as exc:
+            return warn(self, exc)
         secret = self.fields["password"].text()
         self.parent().work(
             tr("Diagnóstico"),

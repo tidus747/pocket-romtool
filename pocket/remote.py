@@ -15,7 +15,7 @@ class Unavailable(Exception):
     """Retry via SFTP, never trust partial results."""
 
 
-def records(store, request):
+def records(store, request, progress=None):
     import paramiko
 
     source = Path(__file__).with_name("remote_worker.py").read_text(encoding="utf-8")
@@ -49,10 +49,17 @@ def records(store, request):
                         ):
                             raise Unavailable
                         allowance -= value
-                        data = out.read(value)
-                        if len(data) != value:
-                            raise Unavailable
-                        value = data
+                        data = bytearray()
+                        while len(data) < value:
+                            if progress and value > CHUNK:
+                                progress(
+                                    f"{name} · {len(data) // CHUNK}/{(value + CHUNK - 1) // CHUNK} MiB"
+                                )
+                            block = out.read(min(value - len(data), CHUNK))
+                            if not block:
+                                raise Unavailable
+                            data.extend(block)
+                        value = bytes(data)
                     yield kind, name, value
     except (OSError, ValueError, EOFError, paramiko.SSHException) as exc:
         raise Unavailable from exc
@@ -71,12 +78,12 @@ class Inventory:
             return self.folders[folder]
         return self.store.entries(folder)
 
-    def optional(self, path):
+    def optional(self, path, *, progress=None):
         if path in self.files:
             return self.files[path]
         parent, name = path.rsplit("/", 1)
         if any(n == name for n, _, _ in self.folders[parent]):
-            return self.store.optional(path)
+            return self.store.optional(path, progress=progress)
         return None
 
     def read(self, path, limit):
@@ -92,7 +99,7 @@ def inventory(store, systems, skip, progress):
     request = dict(op="index", systems=list(systems or []), skip=sorted(skip))
     view = Inventory(store)
     count = 0
-    with closing(records(store, request)) as stream:
+    with closing(records(store, request, progress)) as stream:
         for kind, name, value in stream:
             if not isinstance(name, str):
                 raise Unavailable

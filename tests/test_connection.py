@@ -104,24 +104,189 @@ class ConnectionTests(unittest.TestCase):
             )
         self.assertEqual(len(left), 2)
 
+    def test_select_before_connect_refresh_verify_and_switch(self):
+        from pocket.ui import SystemPicker
+
+        w = self.window
+        w.pc = self.pc
+        for base in ("card2", "pc"):
+            path = self.home / base / "psx"
+            path.mkdir()
+            (path / "Game.chd").write_bytes(b"disc")
+        dlg = Connection(w, self.config)
+        dlg.fields["profile"].setText("Handheld")
+        dlg.show()
+
+        def only_psx(picker):
+            picker.psx.click()
+            return picker.result()
+
+        with (
+            patch.object(SystemPicker, "exec", only_psx),
+            patch.object(Store, "read", side_effect=AssertionError),
+        ):
+            dlg.pick_systems()
+            self.wait()
+        self.assertEqual(dlg.scope.text(), "psx")
+        w.open_connection(dlg)
+        self.wait()
+        self.assertEqual(w.systems, ("psx",))
+        self.assertEqual(w.states, {"psx/Game.chd": "unchecked"})
+        self.assertEqual(w.views[1].states, {"psx/Game.chd": "pc"})
+        self.assertEqual(w.config["profiles"]["Handheld"]["systems"], ["psx"])
+        self.assertIn("psx", w.scope_button.text())
+        w.card.setCurrentIndex(2)
+        w.refresh(True)
+        self.wait()
+        self.assertEqual(w.states, {"psx/Game.chd": "equal"})
+        self.assertEqual(w.selected(), ["psx/Game.chd"])
+        self.assertEqual(list(w.left), ["psx/Game.chd"])
+        self.assertEqual(list(w.right), ["psx/Game.chd"])
+        w.query.setText("no match")
+
+        def all_systems(picker):
+            picker.all.click()
+            return picker.result()
+
+        with patch.object(SystemPicker, "exec", all_systems):
+            w.scope_button.click()
+            self.wait()
+        self.assertIn("gba/Second.gba", w.visible)
+        self.assertEqual(w.config["profiles"]["Handheld"]["systems"], [])
+        self.assertIn("psx/Game.chd", w.visible)
+
+    def test_multiple_systems_and_invalid_scope(self):
+        from PySide6.QtCore import Qt
+        from pocket.ui import SystemPicker, scope_names
+
+        picker = SystemPicker(self.window, ["gba", "psx", "custom console"], ["psx"])
+        picker.search.setText("custom")
+        self.assertTrue(picker.items["psx"].isHidden())
+        picker.items["custom console"].setCheckState(Qt.Checked)
+        picker.apply.click()
+        self.assertEqual(set(picker.systems), {"psx", "custom console"})
+        self.assertEqual(scope_names("psx, gba, psx"), ["psx", "gba"])
+        self.assertEqual(scope_names(""), [])
+        for invalid in ("../gba", "/psx", "psx,,gba", ",", "bios", "hidden/game"):
+            with self.assertRaises(ValueError):
+                scope_names(invalid)
+
+    def test_excluded_systems_never_visited(self):
+        from pocket.cards import available_systems
+
+        (self.home / "pc/psx").mkdir()
+        (self.home / "pc/psx/Disc.chd").write_bytes(b"disc")
+        (self.home / "card1/snes").mkdir()
+        (self.home / "card2/bios").mkdir()
+        (self.home / "card2/.hidden").mkdir()
+        calls = []
+        original = Store.entry_stats
+
+        def checked(store, folder="", reader=None):
+            calls.append(folder)
+            return original(store, folder, reader)
+
+        with patch.object(Store, "entry_stats", checked):
+            self.assertEqual(
+                available_systems(self.pc, self.cards, lambda _: None),
+                {"psx", "gba", "snes"},
+            )
+            self.assertEqual(calls, ["", "", ""])
+            left, views = read_libraries(
+                self.pc, self.cards, True, lambda _: None, ["psx", "snes"]
+            )
+            self.assertNotIn("gba", calls)
+            self.assertEqual(views[0].states, {"psx/Disc.chd": "pc"})
+            files, changes = plan(
+                self.pc, self.cards[0], left, views[1].rows, list(left)
+            )
+            self.assertEqual(list(files), ["psx/Disc.chd"])
+            self.assertNotIn("gba", changes)
+            calls.clear()
+            left, views = read_libraries(
+                self.pc, self.cards, False, lambda _: None, ["missing"]
+            )
+            self.assertEqual(views[0].states, {})
+            self.assertEqual(calls, ["", "", ""])
+
+    def test_cancel_during_disc_descriptors(self):
+        from pocket.ui import Cancelled
+        from pocket.catalog import scan
+
+        for i in range(10):
+            (self.home / f"pc/gba/{i}.cue").write_text(f'FILE "{i}.bin" BINARY')
+            (self.home / f"pc/gba/{i}.bin").write_bytes(b"track")
+        seen = []
+
+        def update(message):
+            if message.endswith(".cue"):
+                seen.append(message)
+                if len(seen) == 2:
+                    raise Cancelled
+
+        with self.assertRaises(Cancelled):
+            scan(self.pc, ["gba"], update)
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(len(scan(self.pc, ["gba"])[0]), 12)
+
+    def test_change_scope_while_scanning(self):
+        from pocket.ui import SystemPicker
+
+        w = self.window
+        w.pc = self.pc
+        (self.home / "pc/psx").mkdir()
+        (self.home / "pc/psx/Disc.chd").write_bytes(b"disc")
+        scopes = []
+
+        def slow(pc, cards, verify, step, systems):
+            scopes.append(systems)
+            if not systems:
+                for _ in range(300):
+                    step("PC\ngba")
+                    time.sleep(0.005)
+            return read_libraries(pc, cards, verify, step, systems)
+
+        def only_psx(picker):
+            picker.psx.click()
+            return picker.result()
+
+        with (
+            patch("pocket.gui.read_libraries", slow),
+            patch.object(SystemPicker, "exec", only_psx),
+        ):
+            w.refresh()
+            activity = w.findChild(Activity)
+            self.wait(lambda: "gba" in activity.detail.text())
+            activity.choose.click()
+            self.wait()
+        self.assertEqual(scopes, [(), ("psx",)])
+        self.assertEqual(w.visible, ["psx/Disc.chd"])
+
     def test_cancel_read(self):
         w = self.window
 
+        from threading import Event
+
+        resume = Event()
+
         def read(step):
-            for _ in range(500):
-                step("SD 2 · /roms2\n1/5 · gba")
-                time.sleep(0.01)
+            step("SD 2 · /roms2\n1/5 · gba")
+            resume.wait(4)
+            step("SD 2 · /roms2\n2/5 · psx")
 
         results = []
         w.work("Reading", read, results.append, activity=True, cancellable=True)
         dialog = w.findChild(Activity)
-        self.wait(lambda: "gba" in dialog.detail.text())
-        self.assertTrue(dialog.stop.isEnabled())
-        dialog.last -= 10
-        dialog.tick()
-        self.assertIn("10 s", dialog.clock.text())
-        dialog.stop.click()
-        self.wait()
+        try:
+            self.wait(lambda: "gba" in dialog.detail.text())
+            self.assertTrue(dialog.stop.isEnabled())
+            with patch("pocket.ui.monotonic", return_value=dialog.last + 10):
+                dialog.tick()
+            self.assertIn("10 s", dialog.clock.text())
+            dialog.stop.click()
+        finally:
+            resume.set()
+            self.wait()
         self.assertEqual(results, [])
         self.assertTrue(w.centralWidget().isEnabled())
 

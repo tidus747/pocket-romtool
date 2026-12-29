@@ -6,6 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QAbstractListModel, QAbstractTableModel, QModelIndex, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QHeaderView,
@@ -128,6 +129,22 @@ class Saves(Dialog):
                 button(tr("Otra carpeta"), self.other),
             )
         )
+        self.systems = parent.systems
+        self.limit = QCheckBox(
+            tr("Solo carpetas seleccionadas · {}").format(
+                self.fontMetrics().elidedText(
+                    ", ".join(self.systems), Qt.ElideRight, 440
+                )
+            )
+        )
+        self.limit.setToolTip(
+            tr("Desmarca para buscar también en carpetas de guardado compartidas.")
+        )
+        self.limit.setChecked(bool(self.systems))
+        self.limit.setVisible(bool(self.systems))
+        self.limit.toggled.connect(self.load)
+        self.layout_.addWidget(self.limit)
+        self.active_systems = ()
         self.summary = label("", "sub")
         self.layout_.addWidget(self.summary)
         self.grid = g = QTableView()
@@ -232,6 +249,10 @@ class Saves(Dialog):
 
     def load(self, *_):
         self.current, library = self.stores[self.source.currentText()]
+        scoped = self.current not in self.extra and bool(self.systems)
+        self.limit.setVisible(scoped)
+        self.active_systems = self.systems if scoped and self.limit.isChecked() else ()
+        systems = self.active_systems
         self.entries = []
         self.versions = {}
         self.render()
@@ -244,7 +265,7 @@ class Saves(Dialog):
 
         def read(step):
             step(tr("Preparando lectura…") + "\n" + st.root)
-            entries = saves.discover(st, library, step)
+            entries = saves.discover(st, library, step, systems=systems)
             versions = saves.history(st, step)
             step(
                 tr("{} partidas · {} copias locales").format(
@@ -309,6 +330,11 @@ class Saves(Dialog):
         items = []
         q = self.search.text().casefold()
         for key, info in self.versions.items():
+            if (
+                self.active_systems
+                and info["path"].partition("/")[0] not in self.active_systems
+            ):
+                continue
             if selected_paths and info["path"] not in selected_paths:
                 continue
             if self.game and self.game != info["game"]:

@@ -105,6 +105,27 @@ class SlotProgress(unittest.TestCase):
         self.assertEqual(dlg.rows.rowCount(), 1)
         self.assertIsNone(dlg.history.currentData())
 
+    def test_scoped_slots_and_shared_override(self):
+        (self.root / "psx").mkdir()
+        (self.root / "psx/Disc.state1").write_bytes(b"state")
+        (self.root / "saves").mkdir()
+        (self.root / "saves/Shared.srm").write_bytes(b"shared")
+        self.window.systems = ("psx",)
+        dlg = Saves(self.window, {"PC": (self.store, {})})
+        self.addCleanup(dlg.close)
+        dlg.show()
+        with patch.object(
+            self.store, "entry_stats", wraps=self.store.entry_stats
+        ) as calls:
+            dlg.load()
+            self.wait()
+            self.assertEqual([c.args[0] for c in calls.call_args_list], ["", "psx"])
+        self.assertEqual([e.path for e in dlg.entries], ["psx/Disc.state1"])
+        dlg.limit.click()
+        self.wait()
+        self.assertEqual(len(dlg.entries), 122)
+        self.assertIn("saves/Shared.srm", [e.path for e in dlg.entries])
+
     def test_same_folder_progress_and_mtimes(self):
         with (
             patch.object(i18n, "LANG", "en"),
