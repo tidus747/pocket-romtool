@@ -4,6 +4,8 @@ import json
 import re
 import shlex
 import stat
+from threading import Timer
+from time import monotonic, sleep
 from contextlib import closing
 from pathlib import Path
 
@@ -24,7 +26,14 @@ def records(store, request, progress=None):
         channel = store.ssh.get_transport().open_session(timeout=10)
         with closing(channel):
             channel.settimeout(45)
-            channel.exec_command(command)
+            # Paramiko's channel read timeout does not cover the exec reply.
+            deadline = Timer(45, channel.close)
+            deadline.daemon = True
+            deadline.start()
+            try:
+                channel.exec_command(command)
+            finally:
+                deadline.cancel()
             channel.sendall(json.dumps({"root": store.root, **request}).encode("ascii"))
             channel.shutdown_write()
             with channel.makefile("rb", 65536) as out:
@@ -37,7 +46,14 @@ def records(store, request, progress=None):
                     if not isinstance(rec, list):
                         raise Unavailable
                     if rec == ["done"]:
-                        if out.read(1) or channel.recv_exit_status() != 0:
+                        if out.read(1):
+                            raise Unavailable
+                        end = monotonic() + 10
+                        while not channel.exit_status_ready():
+                            if monotonic() >= end:
+                                raise Unavailable
+                            sleep(0.02)
+                        if channel.recv_exit_status() != 0:
                             raise Unavailable
                         return
                     if len(rec) != 3:
@@ -135,6 +151,21 @@ def inventory(store, systems, skip, progress):
     if "" not in view.folders:
         raise Unavailable
     return view
+
+
+def read_xml(store, system, progress):
+    request = dict(op="xml", system=system)
+    with closing(records(store, request, progress)) as stream:
+        item = next(stream, None)
+        if not item or next(stream, None) is not None:
+            raise Unavailable
+        kind, name, value = item
+        if name == system + "/gamelist.xml":
+            if kind == "missing" and value is None:
+                return None
+            if kind == "data" and isinstance(value, bytes):
+                return value
+        raise Unavailable
 
 
 def checksums(store, paths, progress):

@@ -1,6 +1,8 @@
 """One catalogue with two independent sources. All bulk I/O runs off the GUI thread."""
 
 import json
+import sqlite3
+from datetime import datetime
 import sys
 import tempfile
 from collections import OrderedDict
@@ -22,7 +24,8 @@ from PySide6.QtWidgets import (
     QTableView,
 )
 
-from . import i18n, panels
+from . import i18n, panels, storage
+from .library import Library, Snapshot
 from .cards import available_systems, open_cards, read_libraries
 from .catalog import (
     apply_metadata,
@@ -150,6 +153,10 @@ class Window(QMainWindow):
         self.left, self.right, self.states, self.errors = {}, {}, {}, []
         self.cards, self.views = [], []
         self.resources = None
+        self.library = None
+        self.offline = False
+        self.cached_systems = set()
+        self.live_only = []
         self.cover_cache = OrderedDict()
         self.preview_store = None
         self.editor = None
@@ -177,7 +184,7 @@ class Window(QMainWindow):
         switch = button("EN" if i18n.LANG == "es" else "ES", self.language)
         switch.setFixedWidth(44)
         s.addWidget(row(label("▣  Pocket", "brand"), None, switch))
-        s.addWidget(label(" R O M T O O L    /   0.2.4", "caps"))
+        s.addWidget(label(" R O M T O O L    /   0.2.5", "caps"))
         s.addSpacing(2)
         self.open_button = button(tr("＋  Abrir carpeta PC"), self.open_pc)
         s.addWidget(self.open_button)
@@ -210,22 +217,31 @@ class Window(QMainWindow):
             (tr("Diagnóstico XML"), self.doctor),
             (tr("Exportar CSV / JSON"), self.save),
         ]:
-            s.addWidget(button(txt, fn, "nav"))
+            action = button(txt, fn, "nav")
+            s.addWidget(action)
+            if fn not in (self.doctor, self.save):
+                self.live_only.append(action)
         center, c = box(margin=16, space=12)
         layout.addWidget(center, 1)
         self.title = label(tr("Biblioteca"), "title")
+        self.reload = button(tr("Actualizar"), self.reload_source)
+        self.verify_button = button(tr("Verificar"), lambda: self.refresh(True))
+        self.live_only.append(self.verify_button)
         self.syncbtn = button(tr("Revisar copia →"), self.sync, "primary")
         c.addWidget(
             row(
                 self.title,
                 None,
-                button(tr("Actualizar"), self.refresh),
-                button(tr("Verificar"), lambda: self.refresh(True)),
+                self.reload,
+                self.verify_button,
                 self.syncbtn,
             )
         )
         self.stats = label(tr("Abre tu carpeta de ROMs o conecta una consola."), "sub")
         c.addWidget(self.stats)
+        self.cache_note = label("", "green")
+        self.cache_note.hide()
+        c.addWidget(self.cache_note)
         self.query = line("", tr("Buscar título o archivo…"))
         self.query.setClearButtonEnabled(True)
         self.filter = QComboBox()
@@ -290,13 +306,17 @@ class Window(QMainWindow):
         for w in (self.name, self.meta, self.path, self.desc, self.gaps):
             w.setMaximumWidth(215)
             d.addWidget(w, 1 if w == self.desc else 0)
-        d.addWidget(button(tr("Editar ficha y portada"), self.edit))
-        d.addWidget(
-            button(tr("Partidas del juego"), lambda: panels.open_saves(self, True))
+        self.edit_button = button(tr("Editar ficha y portada"), self.edit)
+        self.game_saves = button(
+            tr("Partidas del juego"), lambda: panels.open_saves(self, True)
         )
+        d.addWidget(self.edit_button)
+        d.addWidget(self.game_saves)
+        self.live_only.extend([self.edit_button, self.game_saves])
         self.direction = QComboBox()
         self.direction.addItems([tr("Copiar  PC  →  R36"), tr("Copiar  R36  →  PC")])
         d.addWidget(self.direction)
+        self.live_only.append(self.direction)
         self.build_menu()
 
     def language(self):
@@ -325,6 +345,7 @@ class Window(QMainWindow):
             self.ssh,
             self.temp,
         )
+        w.library = self.library
         w.system = self.system
         w.systems = self.systems
         w.resources = self.resources
@@ -337,7 +358,10 @@ class Window(QMainWindow):
         w.show()
         self.close()
         self.deleteLater()
-        w.refresh(bool(w.temp))
+        if self.offline:
+            w.restore_library()
+        else:
+            w.refresh(bool(w.temp))
 
     def work(
         self,
@@ -453,6 +477,86 @@ class Window(QMainWindow):
             self.temp.cleanup()
         event.accept()
 
+    def set_offline(self, offline):
+        self.offline = offline
+        for button_ in self.live_only:
+            button_.setEnabled(not offline)
+        self.syncbtn.setEnabled(False)
+        self.reload.setText(tr("Abrir PC") if offline else tr("Actualizar"))
+        self.reload.setToolTip(
+            tr("Leer la carpeta del PC y salir del modo sin conexión.")
+            if offline
+            else ""
+        )
+        self.cache_note.hide()
+
+    def reload_source(self):
+        if not self.offline:
+            return self.refresh()
+        live = self.config.get("pc")
+        if not live or not Path(live).is_dir():
+            return self.open_pc()
+        try:
+            self.use_pc(Store(live))
+        except (OSError, ValueError) as exc:
+            warn(self, exc)
+
+    def use_pc(self, store):
+        if self.offline:
+            self.set_cards([])
+            self.device = self.visual = None
+            self.set_offline(False)
+        self.pc = store
+        self.refresh()
+
+    def restore_library(self):
+        """Startup and disconnected browsing never open an SSH or SD handle."""
+        scope = self.systems
+        self.update_scope_button()
+
+        def restore(step):
+            try:
+                return self.library.restore(scope, step)
+            except (sqlite3.Error, ValueError, TypeError) as exc:
+                self.library.warning = str(exc)
+                return None
+
+        def ready(result):
+            if result is None:
+                if self.offline:
+                    self.bottom.setText(tr("No se pudo abrir el índice guardado."))
+                    return
+                path = self.config.get("pc")
+                if path and Path(path).is_dir():
+                    return self.use_pc(Store(path))
+                if self.library.warning:
+                    self.bottom.setText(tr("No se pudo abrir el índice guardado."))
+                return
+            self.pc, cards, left, views, self.cached_systems, checked = result
+            index = self.card.currentIndex()
+            self.set_offline(True)
+            self.device = self.visual = None
+            self.set_cards(cards, index)
+            self.left, self.views = left, views
+            self.cover_cache.clear()
+            self.conn.setText(tr("Conectar R36"))
+            self.status.setText(tr("●  Sin conexión"))
+            self.status.setToolTip(str(self.library.path))
+            stamp = datetime.fromtimestamp(checked).strftime("%Y-%m-%d %H:%M")
+            self.cache_note.setText(
+                tr("Solo lectura · índice desde {} · conecta para actualizar").format(
+                    stamp
+                )
+            )
+            self.cache_note.show()
+            self.choose_card()
+            if scope and not self.states:
+                self.bottom.setText(
+                    tr("Sin datos guardados para esta selección. Conecta para leerla.")
+                )
+
+        self.work(tr("Abriendo biblioteca local"), restore, ready)
+
     def persist(self):
         if self.temp:
             return
@@ -468,6 +572,8 @@ class Window(QMainWindow):
     def pick_systems(self, owner, current, apply, config=None, secret=""):
         def load(step):
             if not config:
+                if self.offline:
+                    return self.cached_systems
                 cards = self.cards or ([self.device] if self.device else [])
                 return available_systems(self.pc, cards, step)
             if not config["root"]:
@@ -477,7 +583,7 @@ class Window(QMainWindow):
             cards = []
             try:
                 cards = open_cards(config, ssh)
-                return available_systems(self.pc, cards, step)
+                return available_systems(None if self.offline else self.pc, cards, step)
             finally:
                 for card in cards:
                     card.close()
@@ -502,7 +608,12 @@ class Window(QMainWindow):
             self.filter.setCurrentIndex(0)
             self.pending.setCurrentIndex(0)
             self.config["systems"] = names
-            if self.cards and not self.temp and (last := self.config.get("last")):
+            if (
+                self.cards
+                and not self.offline
+                and not self.temp
+                and (last := self.config.get("last"))
+            ):
                 last["systems"] = names
                 self.config.setdefault("profiles", {})[
                     last.get("profile") or last["root"]
@@ -511,7 +622,10 @@ class Window(QMainWindow):
                 self.persist()
             except OSError as exc:
                 warn(self, exc)
-            self.refresh()
+            if self.offline:
+                self.restore_library()
+            else:
+                self.refresh()
 
         self.pick_systems(self.centralWidget(), self.systems, apply)
 
@@ -521,10 +635,10 @@ class Window(QMainWindow):
         )
         if p:
             try:
-                self.pc = Store(p)
+                store = Store(p)
                 self.config["pc"] = p
                 self.persist()
-                self.refresh()
+                self.use_pc(store)
             except Exception as exc:
                 warn(self, exc)
 
@@ -534,7 +648,7 @@ class Window(QMainWindow):
         )
 
     def connect_dialog(self):
-        if self.device:
+        if self.device and not self.offline:
             if not ask(
                 self, tr("Desconectar"), tr("¿Desconectar el dispositivo actual?")
             ):
@@ -544,7 +658,12 @@ class Window(QMainWindow):
             self.ssh = self.device = self.visual = self.resources = None
             self.preview_store = None
             self.set_cards([])
-            self.refresh()
+            self.left, self.right, self.states, self.errors = {}, {}, {}, []
+            self.render()
+            if self.library and not self.library.warning:
+                self.restore_library()
+            else:
+                self.refresh()
             return
         dlg = Connection(
             self, dict(self.config.get("last", {}), systems=list(self.systems))
@@ -561,21 +680,27 @@ class Window(QMainWindow):
             return warn(dlg, exc)
         password = dlg.fields["password"].text()
 
+        pc_path = self.config.get("pc") if self.offline else None
+
         def load(step):
+            pc = Store(pc_path) if pc_path and Path(pc_path).is_dir() else None
             step(config["host"] if not config["kind"] else config["root"])
             ssh = self.login(config, password) if not config["kind"] else None
             try:
                 step(" · ".join(filter(None, [config["root"], config["root2"]])))
                 cards = open_cards(config, ssh)
                 vis = Store(config["visual"], ssh) if config["visual"] else None
-                return ssh, cards, vis
+                return ssh, cards, vis, pc
             except Exception:
                 if ssh:
                     ssh.close()
                 raise
 
         def ready(result):
-            self.ssh, cards, self.resources = result
+            if self.offline:
+                self.pc = result[3]
+                self.set_offline(False)
+            self.ssh, cards, self.resources, _ = result
             self.set_cards(cards)
             self.systems = tuple(config["systems"])
             self.config["systems"] = config["systems"]
@@ -641,6 +766,9 @@ class Window(QMainWindow):
         return " + ".join(f"SD {i}" for i in (1, 2) if path in self.views[i].rows)
 
     def refresh(self, verify=False):
+        if self.offline:
+            return self.restore_library()
+        self.cache_note.hide()
         self.update_scope_button()
         systems = self.systems
         self.conn.setText(tr("Desconectar") if self.device else tr("Conectar R36"))
@@ -677,6 +805,20 @@ class Window(QMainWindow):
                     "\n".join(f"{c.root} · {c.backend}" for c in cards)
                 )
             self.choose_card()
+            if self.library:
+                if self.library.warning:
+                    self.cache_note.setText(
+                        tr("Índice local no disponible · lectura directa")
+                    )
+                    self.cache_note.setToolTip(self.library.warning)
+                else:
+                    self.cache_note.setText(
+                        tr(
+                            "SQLite   ·   Sistemas sin cambios  {}   ·   Actualizados  {}"
+                        ).format(self.library.reused, self.library.updated)
+                    )
+                    self.cache_note.setToolTip(str(self.library.path))
+                self.cache_note.show()
             if systems and not any(view.states for view in self.views):
                 self.bottom.setText(
                     tr(
@@ -686,7 +828,9 @@ class Window(QMainWindow):
 
         self.work(
             tr("Analizando"),
-            lambda step: read_libraries(self.pc, cards, verify, step, systems),
+            lambda step: (self.library.refresh if self.library else read_libraries)(
+                self.pc, cards, verify, step, systems
+            ),
             ready,
             activity=True,
             cancellable=True,
@@ -790,7 +934,13 @@ class Window(QMainWindow):
             ).format(len(paths))
         )
         self.syncbtn.setEnabled(
-            bool(paths and self.pc and self.device and not self.combined)
+            bool(
+                paths
+                and not self.offline
+                and self.pc
+                and self.device
+                and not self.combined
+            )
         )
         self.cover.clear()
         if not paths:
@@ -848,9 +998,10 @@ class Window(QMainWindow):
         if getattr(self, "art_job", None) and self.art_job.isRunning():
             self.timer.start(180)
             return
-        ssh = self.ssh if st.sftp else None
+        cached = isinstance(st, Snapshot)
+        ssh = self.ssh if not cached and st.sftp else None
 
-        def read(_):
+        def fetch():
             if not ssh:
                 return image_bytes(st.read(rel), 480)
             # Only one art job runs at a time. Reuse its dedicated channel,
@@ -868,6 +1019,14 @@ class Window(QMainWindow):
                 tmp.close()
                 raise
 
+        def read(_):
+            if cached:
+                return self.library.preview(st, rel)
+            data = fetch()
+            if self.library:
+                self.library.preview(st, rel, data)
+            return data
+
         def show(data):
             if not self.selected():
                 return
@@ -884,7 +1043,9 @@ class Window(QMainWindow):
                     self.cover_cache.popitem(last=False)
                 image(self.cover, data, 210, 192)
             else:
-                self.cover.setText(tr("No se pudo leer"))
+                self.cover.setText(
+                    tr("Sin vista previa guardada") if cached else tr("No se pudo leer")
+                )
             editor = self.editor
             if editor and editor.game is r and not editor.pics:
                 if data:
@@ -949,6 +1110,8 @@ class Window(QMainWindow):
             warn(self, exc)
 
     def sync(self):
+        if self.offline:
+            return
         if self.combined:
             return warn(self, tr("Elige SD 1 o SD 2 en el panel izquierdo."))
         a, b, left, right = self.pc, self.device, self.left, self.right
@@ -995,16 +1158,21 @@ class Window(QMainWindow):
                     activity=True,
                 )
 
+        def prepare_copy(step):
+            if self.library and self.library.reused:
+                return self.library.plan(a, b, left, right, paths, step)
+            return plan(a, b, left, right, paths, progress=step)
+
         self.work(
             tr("Preparando plan"),
-            lambda step: plan(a, b, left, right, paths, progress=step),
+            prepare_copy,
             review,
             activity=True,
             cancellable=True,
         )
 
     def edit(self):
-        if not self.selected():
+        if self.offline or not self.selected():
             return
         store, game = self.preferred(self.selected()[0])
         if self.combined and store != self.pc:
@@ -1032,16 +1200,34 @@ class Window(QMainWindow):
             dlg.deleteLater()
 
         def save(step):
-            step(game.system + "/gamelist.xml")
+            last = game.system + "/gamelist.xml"
+
+            def stage(message):
+                nonlocal last
+                last = message
+                step(message)
+
             committed = {}
-            apply_metadata(
-                store,
-                game.system,
-                changes,
-                True,
-                expected_sha=game.xml_hash,
-                committed=committed,
-            )
+            try:
+                apply_metadata(
+                    store,
+                    game.system,
+                    changes,
+                    True,
+                    expected_sha=game.xml_hash,
+                    committed=committed,
+                    progress=stage,
+                )
+            except (OSError, EOFError) as exc:
+                detail = str(exc) or tr(
+                    "Sin respuesta. Actualiza la biblioteca antes de reintentar."
+                )
+                raise IOError(f"{last}\n{detail}") from exc
+            if self.library and "digest" in committed:
+                step(tr("Guardando índice · {}").format(game.system))
+                self.library.edited(
+                    store, game, committed[game.path], committed["digest"]
+                )
             return committed
 
         def saved(committed):
@@ -1060,6 +1246,10 @@ class Window(QMainWindow):
             if renamed:
                 self.resort_views()
             self.render(focus=game.path)
+            self.bottom.setText(tr("Ficha guardada · ") + game.system + "/gamelist.xml")
+            if self.library and self.library.warning:
+                self.bottom.setText(tr("Ficha guardada. Actualiza el índice local."))
+                self.bottom.setToolTip(self.library.warning)
 
         self.work(tr("Guardando"), save, saved, activity=True)
 
@@ -1240,6 +1430,7 @@ def setup_demo(window):
 
     window.open_button.setEnabled(False)
     window.conn.setEnabled(False)
+    window.library = None
     window.systems = ()
     window.temp = tempfile.TemporaryDirectory()
     root = Path(window.temp.name)
@@ -1258,6 +1449,7 @@ def launch(args):
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     w = Window()
+    w.library = Library(storage.STATE / "library.sqlite3")
     if args.system:
         w.systems = tuple(args.system)
         w.update_scope_button()
@@ -1269,7 +1461,6 @@ def launch(args):
         if args.device:
             w.device = w.visual = Store(args.device)
         w.refresh()
-    elif w.config.get("pc") and Path(w.config["pc"]).is_dir():
-        w.pc = Store(w.config["pc"])
-        w.refresh()
+    else:
+        w.restore_library()
     return app.exec()

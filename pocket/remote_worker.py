@@ -113,6 +113,94 @@ def inventory(root, request):
     visit(root, "", 0)
 
 
+def signature(system, entries, skip, report):
+    """Fingerprint nested catalogue inputs, without reading ROM contents."""
+    digest = hashlib.sha256()
+    pending = [system]
+    count = 0
+    art = {"images", "media", "covers", "thumbnails", "downloaded_images"}
+    while pending:
+        folder = pending.pop()
+        if folder.count("/") > 64:
+            raise ValueError("Depth limit")
+        children = []
+        rows = []
+        report(folder, count)
+        for name, mode, size, modified in entries(folder):
+            if name.startswith("."):
+                continue
+            if stat.S_ISDIR(mode):
+                if name.lower() in skip and name.lower() not in art:
+                    continue
+                children.append(folder + "/" + name)
+                rows.append((name, "d"))
+            elif stat.S_ISREG(mode):
+                rows.append((name, "f", size, modified))
+            else:
+                rows.append((name, "x"))
+            count += 1
+            if count % 512 == 0:
+                report(folder, count)
+        pending.extend(sorted(children, reverse=True))
+        digest.update(
+            json.dumps([folder, sorted(rows)], separators=(",", ":")).encode("ascii")
+        )
+    return digest.hexdigest()
+
+
+def stamps(root, request):
+    skip = set(request["skip"])
+    systems = set(request["systems"])
+
+    def entries(folder):
+        fd = descend(root, folder.split("/"))
+        try:
+            with os.scandir(fd) as listing:
+                for entry in listing:
+                    st = entry.stat(follow_symlinks=False)
+                    yield (
+                        entry.name,
+                        st.st_mode,
+                        st.st_size,
+                        (st.st_mtime_ns, st.st_ctime_ns),
+                    )
+        finally:
+            os.close(fd)
+
+    def report(folder, count):
+        send("progress", folder, count)
+
+    with os.scandir(root) as items:
+        for entry in items:
+            name = entry.name
+            if (
+                not name.startswith(".")
+                and name.lower() not in skip
+                and (not systems or name in systems)
+                and entry.is_dir(follow_symlinks=False)
+            ):
+                send("stamp", name, signature(name, entries, skip, report))
+
+
+def read_xml(root, system):
+    if not system or "/" in system or system in (".", ".."):
+        raise ValueError("Invalid system")
+    try:
+        with directory(root, system) as fd, regular(fd, "gamelist.xml") as stream:
+            size = os.fstat(stream.fileno()).st_size
+            if size > 24 * MIB:
+                raise ValueError("XML too large")
+            send("data", system + "/gamelist.xml", size)
+            while size:
+                block = stream.read(min(size, MIB))
+                if not block:
+                    raise ValueError("XML truncated")
+                sys.stdout.buffer.write(block)
+                size -= len(block)
+    except FileNotFoundError:
+        send("missing", system + "/gamelist.xml", None)
+
+
 def checksums(root, paths):
     for i, path in enumerate(paths):
         parts = path.split("/")
@@ -144,6 +232,10 @@ def main():
     try:
         if request["op"] == "index":
             inventory(root, request)
+        elif request["op"] == "stamps":
+            stamps(root, request)
+        elif request["op"] == "xml":
+            read_xml(root, request["system"])
         elif request["op"] == "hash":
             checksums(root, request["paths"])
         else:

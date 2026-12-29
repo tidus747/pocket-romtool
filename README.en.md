@@ -1,4 +1,4 @@
-# Pocket ROMtool 0.2.4
+# Pocket ROMtool 0.2.5
 
 [Español](README.md) · [Website](https://tidus747.github.io/pocket-romtool/en.html) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
 
@@ -10,26 +10,26 @@ Compare a Linux PC library with an EmulationStation handheld over SSH/SFTP or mo
 
 ### Debian 13
 
-[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.4/pocket-romtool_0.2.4-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.4/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.4)
+[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.5/pocket-romtool_0.2.5-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.5/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.5)
 
 Save both files to the same folder on your PC. From that folder run the check first. Continue only if it reports OK for the .deb.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.4-1_all.deb
+sudo apt install ./pocket-romtool_0.2.5-1_all.deb
 pocket-romtool --lang en --demo
 ```
 
-Upgrading from 0.2.3? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.3) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.3-1_all.deb`.
+Upgrading from 0.2.4? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.4) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.4-1_all.deb`.
 
 APT installs the system dependencies. Open **Pocket ROMtool** from the Games menu or run `pocket-romtool` as a regular user. The desktop entry includes a demo action. For optional audio preview install `ffmpeg`. Remove with `sudo apt remove pocket-romtool`. User settings and backups stay in your home directory.
 
 ### Other Linux desktops
 
-Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.4/pocket_romtool-0.2.4-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
+Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.5/pocket_romtool-0.2.5-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.4-py3-none-any.whl pocket-romtool --lang en --demo
+uvx --from ./pocket_romtool-0.2.5-py3-none-any.whl pocket-romtool --lang en --demo
 ```
 
 [Build packages](packaging/README.md)
@@ -48,9 +48,24 @@ The demo uses temporary folders with 14 fictional titles, example saves and one 
 
 Remove `--demo` for real libraries. Click **ES / EN** to switch languages. Outside demo mode your choice is stored under `$XDG_CONFIG_HOME/pocket-romtool/language` (normally in `~/.config`). CLI flags and structured fields stay the same across languages.
 
-## Scan PlayStation or selected systems
+## Local index and offline browsing
 
-Under **Connect R36 → Systems**, type `psx` or comma-separated folder names such as `psx, gba`. Match the folder names exactly, including case. With the roots configured, click **Choose…** to list top-level folders on the PC and cards. Check the folders you want or click **PSX only**. Leave the field empty to include all systems.
+The first scan indexes each system on the PC and cards. When you reopen the desktop or disconnect the handheld, you can search, filter and export the last saved collection. The read-only banner shows the oldest scan in the selection. SHA-256 results are not carried forward as verified across sessions.
+
+- **Connect R36** reopens the cards. **Open PC** reads only the local folder. Editing and copying require live libraries.
+- **Refresh** checks nested names, types, sizes and timestamps within selected systems. With SSH and Python the handheld computes per-system summaries. SFTP uses directory listings. Only changed systems are reindexed. Excluded systems remain available offline.
+- **Verify** rebuilds the selection and runs SHA-256 comparisons on matching files. Use this after external changes that retain sizes and timestamps, or on cards with coarse timestamp resolution. Before preparing transfers that use cached data the app rescans the relevant systems.
+- The desktop stores metadata, paths and up to 128 recent previews of up to 1 MiB each in `$XDG_STATE_HOME/pocket-romtool/library.sqlite3`, normally `~/.local/state/pocket-romtool/library.sqlite3`. ROMs, saves and SSH credentials stay out of this database. The demo and CLI commands operate independently.
+
+To rebuild from scratch, close the app and rename only `library.sqlite3` and any associated SQLite sidecar files. Keep them to allow rollback. Open the library and reconnect the cards. Backups are stored separately.
+
+## Saving game details
+
+Progress covers XML reading, image preparation, local backup, staging, verification and replacement. Accented characters, emoji, `&` and `<` are supported. Invalid XML characters are reported with the field and position. After a network interruption, refresh and check the result before retrying. Close EmulationStation before editing. The limit for each `gamelist.xml` is 24 MiB.
+
+## Choose systems
+
+Under **Connect R36 → Systems**, type `psx` or comma-separated folder names such as `psx, gba`. Match the folder names exactly, including case. With the roots configured, click **Choose…** to list top-level folders on the PC and cards. Check the folders you want and click **Use selection**. Leave the field empty to include all systems.
 
 The profile remembers the selection. It limits scanning on the PC and both cards, including refresh, verification, comparison, export and the scan after a copy. Select a target card and review the copy plan for the selected games. Excluded systems stay out of the comparison.
 

@@ -96,11 +96,11 @@ def stream_hash(f, writer=None, progress=None):
     h = hashlib.sha256()
     total = 0
     while data := f.read(CHUNK):
+        if writer:
+            writer.write(data)
         if progress:
             total += len(data)
             progress(total)
-        if writer:
-            writer.write(data)
         h.update(data)
     return h.hexdigest()
 
@@ -217,12 +217,12 @@ class Store:
             if reader is not None:
                 reader.close()
 
-    def open(self, rel, mode="rb", *, read_ahead=False):
+    def open(self, rel, mode="rb", *, read_ahead=False, concurrency=16):
         path = self.path(rel)
         f = (self.sftp.open if self.sftp else open)(path, mode)
         if self.sftp and read_ahead:
             try:
-                f.prefetch(max_concurrent_requests=16)
+                f.prefetch(max_concurrent_requests=concurrency)
             except Exception:
                 f.close()
                 raise
@@ -233,13 +233,19 @@ class Store:
             if self.sftp:
                 size = f.stat().st_size
                 if size is not None and 65536 < size <= limit:
-                    f.prefetch(file_size=size, max_concurrent_requests=16)
-            if self.sftp and progress and size and size > CHUNK:
+                    f.prefetch(
+                        file_size=size,
+                        max_concurrent_requests=48
+                        if rel.endswith("/gamelist.xml")
+                        else 16,
+                    )
+            if self.sftp and size and size > CHUNK:
                 buf = io.BytesIO()
                 while buf.tell() <= limit:
-                    progress(
-                        f"{rel} · {buf.tell() // CHUNK}/{(size + CHUNK - 1) // CHUNK} MiB"
-                    )
+                    if progress:
+                        progress(
+                            f"{rel} · {buf.tell() // CHUNK}/{(size + CHUNK - 1) // CHUNK} MiB"
+                        )
                     block = f.read(min(CHUNK, limit + 1 - buf.tell()))
                     if not block:
                         break
@@ -276,9 +282,16 @@ class Store:
             result[path] = self.digest(path, report)
         return result
 
-    def verified_digest(self, rel, size):
+    def verified_digest(self, rel, size, progress=None):
         if self.fast and size >= CHUNK:
-            return self.hashes([rel])[rel]
+            return self.hashes([rel], progress)[rel]
+        if progress:
+            with self.open(
+                rel, read_ahead=True, concurrency=48 if "/gamelist.xml" in rel else 16
+            ) as f:
+                return stream_hash(
+                    f, progress=lambda n: progress(f"{n * 100 // max(1, size)} %")
+                )
         return self.digest(rel)
 
     def digest(self, rel, progress=None):
@@ -292,9 +305,30 @@ class Store:
             return None
 
     def put(
-        self, rel, source, previous=None, *, previous_digest=None, expected_digest=None
+        self,
+        rel,
+        source,
+        previous=None,
+        *,
+        previous_digest=None,
+        expected_digest=None,
+        progress=None,
     ):
         """Stage, reread and publish. New files must never replace existing files."""
+
+        def stage(text):
+            if progress:
+                progress(text + " · " + rel)
+
+        def verify(path, size, text):
+            stage(text)
+            return self.verified_digest(
+                path,
+                size,
+                (lambda info: stage(text + " · " + info)) if progress else None,
+            )
+
+        stage(tr("Preparando destino"))
         dst = self.path(rel, parents=True)
         tmp = rel + "." + uuid.uuid4().hex + ".part"
         temp = self.path(tmp)
@@ -302,7 +336,12 @@ class Store:
             try:
                 if self.sftp:
                     f.set_pipelined(True)
-                checksum = stream_hash(source, f)
+                stage(tr("Escribiendo temporal"))
+
+                def written(n):
+                    stage(tr("Escribiendo temporal") + f" · {(n + 1023) // 1024} KiB")
+
+                checksum = stream_hash(source, f, written if progress else None)
                 f.flush()
                 if not self.sftp:
                     os.fsync(f.fileno())
@@ -312,22 +351,25 @@ class Store:
                     (self.sftp.remove if self.sftp else os.unlink)(temp)
                 raise
         try:
-            if (
-                expected_digest is not None and checksum != expected_digest
-            ) or self.verified_digest(tmp, self.stat(tmp).st_size) != checksum:
+            if (expected_digest is not None and checksum != expected_digest) or verify(
+                tmp, self.stat(tmp).st_size, tr("Verificando temporal")
+            ) != checksum:
                 raise IOError(tr("Verificación SHA-256 fallida"))
             if previous is None and previous_digest is None:
+                stage(tr("Publicando archivo"))
                 (self.sftp.rename if self.sftp else publish_local)(temp, dst)
             else:
-                if self.verified_digest(
+                if verify(
                     rel,
                     len(previous) if previous is not None else self.stat(rel).st_size,
+                    tr("Comprobando original"),
                 ) != (
                     previous_digest
                     if previous_digest is not None
                     else hashlib.sha256(previous).hexdigest()
                 ):
                     raise ValueError(tr("El destino cambió. Vuelve a analizar."))
+                stage(tr("Reemplazando archivo"))
                 mode = stat.S_IMODE(self.stat(rel).st_mode) & 0o777
                 if stat.S_IMODE(self.stat(tmp).st_mode) != mode:
                     (self.sftp.chmod if self.sftp else os.chmod)(temp, mode)
@@ -340,9 +382,11 @@ class Store:
     def backups(self):
         return STATE / "backups" / hashlib.sha256(self.identity.encode()).hexdigest()
 
-    def edit(self, rel, old, new):
+    def edit(self, rel, old, new, *, progress=None):
         if old == new:
             return
+        if progress:
+            progress(tr("Guardando copia local") + " · " + rel)
         folder = self.backups()
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         from datetime import datetime
@@ -358,7 +402,7 @@ class Store:
         )
         with (folder / (ident + ".json")).open("x") as f:
             json.dump(info, f)
-        self.put(rel, io.BytesIO(new), old)
+        self.put(rel, io.BytesIO(new), old, progress=progress)
         return ident
 
     def history(self):

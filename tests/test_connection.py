@@ -118,7 +118,10 @@ class ConnectionTests(unittest.TestCase):
         dlg.show()
 
         def only_psx(picker):
-            picker.psx.click()
+            from PySide6.QtCore import Qt
+
+            picker.items["psx"].setCheckState(Qt.Checked)
+            picker.apply.click()
             return picker.result()
 
         with (
@@ -247,7 +250,10 @@ class ConnectionTests(unittest.TestCase):
             return read_libraries(pc, cards, verify, step, systems)
 
         def only_psx(picker):
-            picker.psx.click()
+            from PySide6.QtCore import Qt
+
+            picker.items["psx"].setCheckState(Qt.Checked)
+            picker.apply.click()
             return picker.result()
 
         with (

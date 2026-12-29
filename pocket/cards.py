@@ -44,13 +44,13 @@ def available_systems(pc, cards, step):
     return found
 
 
-def read_libraries(pc, cards, verify, step, systems=None):
+def read_libraries(pc, cards, verify, step, systems=None, *, loader=scan):
     def read(st, name):
         def progress(message):
             step(f"{name} · {st.root}\n{message}")
 
         progress(tr("Leyendo carpetas…"))
-        rows, errors = scan(st, systems=systems, progress=progress)
+        rows, errors = loader(st, systems=systems, progress=progress)
         return rows, [name + " · " + e for e in errors]
 
     left, issues = read(pc, "PC") if pc else ({}, [])

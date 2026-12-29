@@ -93,6 +93,39 @@ class Library(unittest.TestCase):
         self.x.restore(next(iter(self.x.history())))
         self.assertEqual(self.xml.read_bytes(), raw)
 
+    def test_bad_text_rejected_before_upload(self):
+        original = b"<gameList/>"
+        self.xml.write_bytes(original)
+        for text in ["bad\x01", "bad\x00", "bad\uffff"]:
+            with self.assertRaisesRegex(ValueError, "U\\+"):
+                apply_metadata(
+                    self.x, "psx", [(self.p, {"desc": text}, {"image": poster("Demo")})]
+                )
+        self.assertEqual(self.xml.read_bytes(), original)
+        self.assertFalse((self.a / "psx/media").exists())
+        self.assertFalse(self.x.history())
+
+    def test_concurrent_xml_change_at_publication(self):
+        self.xml.write_bytes(b"<gameList/>")
+        external = b"<gameList><!--external--></gameList>"
+        events = []
+
+        def progress(stage):
+            events.append(stage)
+            if "Comprobando original" in stage:
+                self.xml.write_bytes(external)
+
+        with self.assertRaises(ValueError):
+            apply_metadata(
+                self.x,
+                "psx",
+                [(self.p, {"name": "Texto & más <OK>"}, {})],
+                progress=progress,
+            )
+        self.assertTrue(any("Verificando temporal" in msg for msg in events))
+        self.assertEqual(self.xml.read_bytes(), external)
+        self.assertFalse(list(self.a.rglob("*.part")))
+
     def test_backup_guard(self):
         id = self.x.edit("psx/gamelist.xml", None, b"<gameList/>")
         self.xml.write_text("<gameList />")

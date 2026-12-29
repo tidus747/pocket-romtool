@@ -148,6 +148,48 @@ with login() as ssh:
     with patch.object(remote,"records",side_effect=remote.Unavailable):
         assert scan(remote_card)==scan(Store(sample))
     assert remote_card.backend=="SFTP"
+    from pocket.library import Library
+    db=Library(home/"offline"/"library.sqlite3")
+    for accelerated in (True,False):
+        remote_card.fast=accelerated
+        # Both backends must notice a new nested game but skip unchanged systems.
+        left,views=db.refresh(pc,[remote_card,cards[1]],False,lambda _:None)
+        assert not db.warning and "gb/Other.gb" in views[0].rows
+        assert remote_card.fast==accelerated, "unexpected SFTP fallback"
+        with patch.object(remote_card, "read",side_effect=AssertionError), patch("pocket.library.scan",side_effect=AssertionError):
+            cached,remaining=db.refresh(pc,[remote_card,cards[1]],False,lambda _:None)
+            assert cached==left and remaining==views and db.reused==4, (db.updated,db.reused)
+        new_file=sample/"psx/Discs/New.chd"
+        new_file.write_bytes(b"disc")
+        _,focus=db.refresh(pc,[remote_card,cards[1]],False,lambda _:None,["psx"])
+        assert "psx/Discs/New.chd" in focus[0].rows and db.updated==1 and db.reused==1
+        new_file.unlink()
+        db.refresh(pc,[remote_card,cards[1]],False,lambda _:None,["psx"])
+        assert db.updated==1
+    _,saved,_,merged,folders,_=db.restore([],lambda _:None)
+    assert len(saved)==2 and "gb/Other.gb" in merged[0].rows and "psx/Discs/New.chd" not in merged[0].rows
+    print("SQLite OK, SSH + SFTP, partial refresh, nested change and offline dual-card view")
+    from pocket.catalog import apply_metadata,parse
+    from pocket.demo import poster
+    from pocket.storage import CHUNK
+    for use_python in (True,False):
+        remote_card.fast=use_python
+        phases=[]
+        original=xml.read_bytes()
+        title = "¡Niño & <aventura> 🎮! " + str(use_python)
+        art=poster(title[:5])
+        # Include enough text in a real node to keep the serialized XML above 1 MiB.
+        desc="x"* (CHUNK+100)
+        apply_metadata(remote_card,"psx",[("psx/Extra.zip",dict(name=title,desc=desc),dict(image=art,thumbnail=art))],True,progress=phases.append)
+        updated=xml.read_bytes()
+        assert len(updated)>CHUNK
+        assert title in [g.findtext("name") for g in parse(updated).findall("game")]
+        assert any("Reemplazando archivo" in p for p in phases)
+        assert not list(sample.rglob("*.part"))
+        assert remote_card.fast == use_python
+        remote_card.restore(next(iter(remote_card.history())))
+        assert xml.read_bytes()==original
+    print("XML save + restore OK, UTF-8, covers, SSH and SFTP")
     remote_card.close()
     print("Remote Linux: 501 titles, batched hashes, conflict, upload and SFTP fallback OK")
     for c in cards:

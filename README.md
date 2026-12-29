@@ -10,7 +10,7 @@
 
 </div>
 
-**0.2.4 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
+**0.2.5 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
 
 **English** · A local-first EmulationStation manager for Linux. Compare a PC library with a mounted card or an SSH/SFTP handheld, preview additive transfers, verify files and curate artwork. Try `uv run pocket-romtool --demo`. See the [English instructions](README.en.md). Device reports and translations are welcome. [Contributor guide](CONTRIBUTING.md).
 
@@ -18,26 +18,26 @@
 
 ### Debian 13
 
-[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.4/pocket-romtool_0.2.4-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.4/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.4)
+[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.5/pocket-romtool_0.2.5-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.5/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.5)
 
 Guarda ambos archivos en una misma carpeta del PC. Desde esa carpeta ejecuta primero la comprobación. Continúa solo si indica que el .deb es correcto.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.4-1_all.deb
+sudo apt install ./pocket-romtool_0.2.5-1_all.deb
 pocket-romtool --demo
 ```
 
-Si tienes la 0.2.3, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.3) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.3-1_all.deb`.
+Si tienes la 0.2.4, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.4) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.4-1_all.deb`.
 
 APT instala las dependencias del sistema. Abre **Pocket ROMtool** desde el menú de juegos o ejecuta `pocket-romtool` como usuario normal. El lanzador incluye una acción para la demo. Para escuchar audio en el PC puedes instalar `ffmpeg`. Con `sudo apt remove pocket-romtool` se desinstala la aplicación y se conservan los perfiles y copias de usuario.
 
 ### Otros escritorios Linux
 
-Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.4/pocket_romtool-0.2.4-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
+Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.5/pocket_romtool-0.2.5-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.4-py3-none-any.whl pocket-romtool --demo
+uvx --from ./pocket_romtool-0.2.5-py3-none-any.whl pocket-romtool --demo
 ```
 
 [Crear los paquetes](packaging/README.md)
@@ -64,9 +64,24 @@ Para trabajar con tu colección ejecuta `uv run pocket-romtool`. También puedes
 4. **SD o USB montado** funciona si el PC ve la biblioteca como directorio. Apaga la consola antes de extraer una tarjeta. Evita montar una partición simultáneamente en los dos equipos. Para una primera carga grande usaría lector de tarjetas. Para mantenimiento incremental usaría SSH. No se implementa MTP.
 5. Antes de escribir, prueba en una copia de un solo sistema, comprueba el espacio disponible, cierra EmulationStation y evita ediciones concurrentes. Si el firmware no permite cerrar el frontend sin perder SSH, trabaja con la tarjeta desmontada de la consola. Al terminar, vuelve a abrir el frontend o expulsa la tarjeta desde el PC.
 
-### Leer solo PlayStation u otros sistemas
+### Biblioteca local y modo sin conexión
 
-En **Conectar R36 → Sistemas**, escribe `psx` o varios nombres de carpeta separados por comas, por ejemplo `psx, gba`. Respeta las mayúsculas de las carpetas. Con las rutas configuradas, pulsa **Elegir…** para ver las carpetas del primer nivel del PC y de las tarjetas. Marca las que quieras o pulsa **Solo PSX**. El campo vacío incluye todos los sistemas.
+La primera lectura de cada sistema construye el índice SQLite del PC y de las tarjetas. Al volver a abrir la aplicación, o al desconectar la R36, puedes buscar, filtrar y exportar la última colección guardada. El aviso de solo lectura indica la fecha de la lectura más antigua de la selección. Los resultados SHA-256 no se mantienen como verificados entre sesiones.
+
+- **Conectar R36** abre de nuevo las tarjetas. **Abrir PC** vuelve a leer solo la carpeta local. La edición y las copias requieren una biblioteca abierta en directo.
+- **Actualizar** comprueba nombres, tipos, tamaños y fechas dentro de los sistemas seleccionados. Con SSH y Python, Linux calcula el resumen de cada sistema en la consola. En SFTP se usan los listados de directorio. Se reconstruyen las fichas de los sistemas que han cambiado. El resto se recupera de SQLite. Un análisis parcial conserva los sistemas excluidos.
+- **Verificar** fuerza una lectura completa de la selección y compara con SHA-256 los archivos coincidentes en ambos equipos. Úsalo si una herramienta externa ha conservado el tamaño y las fechas, o si la tarjeta registra tiempos con poca precisión. Antes de preparar una copia con datos reutilizados se vuelven a leer los sistemas implicados.
+- El escritorio guarda las fichas, las rutas y hasta 128 vistas previas recientes de hasta 1 MiB cada una en `$XDG_STATE_HOME/pocket-romtool/library.sqlite3`. La ruta predeterminada es `~/.local/state/pocket-romtool/library.sqlite3`. Las ROMs, partidas y credenciales SSH quedan fuera de esta base. El modo demo y los comandos de terminal funcionan aparte.
+
+Para reconstruir el índice desde cero, cierra la aplicación y cambia de nombre solo `library.sqlite3` y los archivos auxiliares del mismo nombre si existen. Conserva los originales para poder volver atrás. Abre la biblioteca y conecta de nuevo las tarjetas. Las copias de seguridad se guardan por separado.
+
+### Guardar una ficha
+
+El diálogo identifica la lectura del XML, la preparación de las imágenes, la copia local, la escritura temporal, la verificación y el reemplazo. Se admiten tildes, emojis, `&` y `<`. Si el texto contiene un carácter prohibido en XML, corrige el campo y la posición indicados. Ante un corte de red, actualiza la biblioteca para comprobar el resultado antes de reintentar. Cierra EmulationStation antes de editar. El límite de cada `gamelist.xml` es 24 MiB.
+
+### Elegir sistemas
+
+En **Conectar R36 → Sistemas**, escribe `psx` o varios nombres de carpeta separados por comas, por ejemplo `psx, gba`. Respeta las mayúsculas de las carpetas. Con las rutas configuradas, pulsa **Elegir…** para ver las carpetas del primer nivel del PC y de las tarjetas. Marca las que quieras y pulsa **Usar selección**. El campo vacío incluye todos los sistemas.
 
 La selección se guarda en el perfil y se aplica antes de recorrer los juegos del PC y de cada SD. También limita **Actualizar**, **Verificar**, la comparación, la exportación y la lectura posterior a una copia. Para copiar, elige la SD de destino, selecciona los juegos y pulsa **Revisar copia**. Los sistemas excluidos quedan fuera de la comparación.
 

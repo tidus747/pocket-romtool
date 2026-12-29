@@ -156,7 +156,7 @@ class Game:
         )
 
 
-def bundles(store, files, errors, progress=None):
+def bundles(store, files, errors, progress=None, *, strict=False):
     edges = {}
     for n, path in enumerate(files, 1):
         ext = Path(path).suffix.lower()
@@ -187,6 +187,8 @@ def bundles(store, files, errors, progress=None):
                 raise ValueError(tr("Pistas ausentes o no admitidas"))
             edges[path] = parts
         except (OSError, ValueError, TypeError, IndexError) as e:
+            if strict and isinstance(e, OSError):
+                raise
             errors.append(f"{path}: {e}")
             edges[path] = None
 
@@ -222,7 +224,7 @@ def sort_key(game):
     return "".join(c for c in normalized if not unicodedata.combining(c)), game.path
 
 
-def scan(store, systems=None, progress=None):
+def scan(store, systems=None, progress=None, *, strict=False):
     if getattr(store, "fast", False):
         from .remote import Unavailable, inventory
 
@@ -235,14 +237,14 @@ def scan(store, systems=None, progress=None):
                 progress(tr("Continuando por SFTP…"))
         else:
             store.backend = "SSH + Python"
-            return _scan(snapshot, systems, progress)
+            return _scan(snapshot, systems, progress, strict=strict)
     if progress and getattr(store, "sftp", None):
         with store.scan_reader() as reader:
-            return _scan(store, systems, progress, reader)
-    return _scan(store, systems, progress)
+            return _scan(store, systems, progress, reader, strict=strict)
+    return _scan(store, systems, progress, strict=strict)
 
 
-def _scan(store, systems, progress, reader=None):
+def _scan(store, systems, progress, reader=None, *, strict=False):
     def entries(folder=""):
         if progress and folder:
             progress(tr("Leyendo carpeta · {}").format(folder))
@@ -274,6 +276,8 @@ def _scan(store, systems, progress, reader=None):
                     report(tr("Leyendo archivos"), len(rows) + len(files))
             report(tr("Leyendo fichas"), len(rows))
         except (ValueError, OSError) as exc:
+            if strict:
+                raise
             errors.append(f"{system}: {exc}")
             continue
         broken = ""
@@ -283,6 +287,8 @@ def _scan(store, systems, progress, reader=None):
             version = hashlib.sha256(raw).hexdigest() if raw is not None else None
             nodes = index(parse(raw))
         except (ET.ParseError, ValueError, OSError, LookupError) as exc:
+            if strict and isinstance(exc, OSError):
+                raise
             broken = f"{system}/gamelist.xml: {exc}"
             errors.append(broken)
             nodes = {}
@@ -290,7 +296,7 @@ def _scan(store, systems, progress, reader=None):
             if system + "/" + name not in files:
                 errors.append(tr("{}/{}: sin ROM compatible").format(system, name))
         listings = {}
-        for path, parts, bad in bundles(store, files, errors, progress):
+        for path, parts, bad in bundles(store, files, errors, progress, strict=strict):
             node = nodes.get(path.split("/", 1)[1])
             data = (
                 {k: (node.findtext(k) or "").strip() for k in FIELDS}
@@ -320,7 +326,13 @@ def _scan(store, systems, progress, reader=None):
                     if Path(rel).name not in listings[parent]:
                         raise ValueError
                     row.art[k] = rel
-                except (ValueError, OSError):
+                except (ValueError, OSError) as exc:
+                    if (
+                        strict
+                        and isinstance(exc, OSError)
+                        and not isinstance(exc, FileNotFoundError)
+                    ):
+                        raise
                     errors.append(
                         tr("{}: {} sin resolver ({})").format(path, k, data[k])
                     )
@@ -460,6 +472,21 @@ def image_bytes(raw, width=900, fmt="PNG", target=None):
         return output.getvalue()
 
 
+def validate_text(values):
+    for key, value in values.items():
+        if isinstance(value, str):
+            invalid = re.search(
+                r"[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]", value
+            )
+            if invalid:
+                field = {"name": tr("Título"), "desc": tr("Sinopsis")}.get(key, key)
+                raise ValueError(
+                    tr(
+                        "{} contiene un carácter XML no válido (U+{:04X}, posición {})."
+                    ).format(field, ord(invalid[0]), invalid.start() + 1)
+                )
+
+
 def apply_metadata(
     store,
     system,
@@ -469,10 +496,26 @@ def apply_metadata(
     *,
     expected_sha=...,
     committed=None,
+    progress=None,
 ):
     """One gamelist commit per system. Unrelated elements, folders and attributes survive."""
     xml = system + "/gamelist.xml"
-    old = store.optional(xml)
+
+    def stage(text):
+        if progress:
+            progress(text)
+
+    stage(tr("Leyendo lista original") + " · " + xml)
+    if getattr(store, "fast", False):
+        from .remote import Unavailable, read_xml
+
+        try:
+            old = read_xml(store, system, progress)
+        except Unavailable:
+            stage(tr("Continuando por SFTP…"))
+            old = store.optional(xml, progress=progress)
+    else:
+        old = store.optional(xml, progress=progress)
     digest = hashlib.sha256(old).hexdigest() if old is not None else None
     if (expected is not ... and expected != old) or (
         expected_sha is not ... and digest != expected_sha
@@ -480,10 +523,13 @@ def apply_metadata(
         raise ValueError(
             tr("La lista cambió durante la edición. Actualiza la biblioteca.")
         )
+    stage(tr("Validando lista original") + " · " + xml)
     doc = parse(old)
     nodes = index(doc)
     changed = 0
     for path, values, pictures in changes:
+        validate_text(values)
+        validate_text({"path": path})
         folder, name = relative(path).split("/", 1)
         if folder != system or not stat.S_ISREG(store.stat(path).st_mode):
             raise ValueError(path)
@@ -502,11 +548,12 @@ def apply_metadata(
             if key == "rating" and not 0 <= float(val) <= 1:
                 raise ValueError("rating 0…1")
             if key in MEDIA:
+                stage(tr("Preparando imagen") + " · " + key)
                 blob = image_bytes(val, 260 if key == "thumbnail" else 900)
                 dest = "media/pocket/" + hashlib.sha256(blob).hexdigest() + ".png"
                 existing = store.optional(system + "/" + dest)
                 if existing is None:
-                    store.put(system + "/" + dest, io.BytesIO(blob))
+                    store.put(system + "/" + dest, io.BytesIO(blob), progress=progress)
                 elif existing != blob:
                     raise ValueError(tr("Colisión en portada"))
                 val = "./" + dest
@@ -518,9 +565,12 @@ def apply_metadata(
                 committed.setdefault(path, {})[key] = str(val)
             changed += 1
     if changed:
+        stage(tr("Validando cambios") + " · " + xml)
         data = ET.tostring(doc, encoding="utf-8", xml_declaration=True)
+        if len(data) > 24 * CHUNK:
+            raise ValueError(tr("Demasiado grande: {}").format(xml))
         parse(data)
-        store.edit(xml, old, data)
+        store.edit(xml, old, data, progress=progress)
         if committed is not None:
             committed["digest"] = hashlib.sha256(data).hexdigest()
     return changed
@@ -608,4 +658,5 @@ def execute(source, target, operations, progress=lambda _: None):
                 (p, v, {k: source.read(r) for k, r in art.items()})
                 for p, v, art in items
             ),
+            progress=progress,
         )

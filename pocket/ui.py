@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .catalog import LABELS, SKIP, image_bytes, label as system_label
+from .catalog import LABELS, SKIP, image_bytes, label as system_label, validate_text
 from .storage import relative
 from .i18n import tr
 from .providers import download, lookup
@@ -373,16 +373,10 @@ class SystemPicker(Dialog):
             tr("Usar selección"), lambda: self.finish(self.checked()), "primary"
         )
         self.all = button(tr("Todos"), lambda: self.finish([]))
-        self.psx = button(tr("Solo PSX"), lambda: self.finish([self.playstation]))
-        self.playstation = next(
-            (name for name in self.items if name.lower() == "psx"), None
-        )
-        self.psx.setVisible(bool(self.playstation))
         self.layout_.addWidget(
             row(
                 button(tr("Cancelar"), self.reject),
                 self.all,
-                self.psx,
                 None,
                 self.apply,
             )
@@ -697,10 +691,24 @@ class Editor(Dialog):
             activity=True,
         )
 
+    def accept(self):
+        try:
+            self.values()
+        except ValueError as exc:
+            return warn(self, exc)
+        super().accept()
+
     def values(self):
+        validate_text({"name": self.name.text(), "desc": self.desc.toPlainText()})
         values = dict(
             name=self.name.text().strip(), desc=self.desc.toPlainText().strip()
         )
         if self.rating.text().strip():
-            values["rating"] = str(float(self.rating.text().replace(",", ".")) / 10)
+            try:
+                rating = float(self.rating.text().replace(",", ".")) / 10
+                if not 0 <= rating <= 1:
+                    raise ValueError
+            except ValueError:
+                raise ValueError(tr("La nota debe estar entre 0 y 10.")) from None
+            values["rating"] = str(rating)
         return values
