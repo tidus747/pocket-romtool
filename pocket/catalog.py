@@ -6,16 +6,19 @@ import io
 import json
 import re
 import stat
+from itertools import chain
 import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath as Path
 
 from .i18n import tr
+from .discs import bundles
+from .remote_worker import DISC_FOLDERS
 from .storage import CHUNK, relative
 
 EXT = set(
-    "zip 7z nes unif fds sfc smc fig gb gbc gba nds n64 z64 v64 ndd chd pbp iso cso bin cue m3u md gen sms gg 32x sgd pce sg ngp ngc ngpc ws wsc lynx a26 a52 a78 atr xex cdi gdi raw rom col vec wad d64 tap tzx adf lha rvz gcm z80 dsk vb drc".split()
+    "zip 7z nes unif fds sfc smc fig gb gbc gba nds n64 z64 v64 ndd chd pbp iso cso bin cue m3u m3u8 md gen sms gg 32x sgd pce sg ngp ngc ngpc ws wsc lynx a26 a52 a78 atr xex cdi gdi raw rom col vec wad d64 tap tzx adf lha rvz gcm z80 dsk vb drc".split()
 )
 SKIP = set(
     "themes bios saves savestates screenshots videos images media manuals covers thumbnails bezels gamelists launchimages tools toolings scripts ports bgmusic splash splashscreens music downloaded_images lost+found".split()
@@ -83,7 +86,9 @@ def walk(entries, folder):
     # Finish each SFTP directory stream before opening the next one.
     children = []
     for name, mode, size in entries(folder):
-        if name.startswith(".") or name.lower() in SKIP:
+        if (
+            name.startswith(".") and name.lower() not in DISC_FOLDERS
+        ) or name.lower() in SKIP:
             continue
         rel = relative(folder + "/" + name)
         if stat.S_ISDIR(mode):
@@ -130,6 +135,29 @@ class Game:
     issue: str = ""
     xml_hash: str | None = field(default=None, compare=False, repr=False)
 
+    discs: list[dict] = field(default_factory=list)
+
+    @property
+    def disc_count(self):
+        return sum(not disc["missing"] for disc in self.discs)
+
+    @property
+    def display_name(self):
+        if self.discs:
+            unit = tr("disco") if len(self.discs) == 1 else tr("discos")
+            return f"{self.name}  ·  {self.disc_count}/{len(self.discs)} {unit}"
+        tag = re.search(r"\((?:disc|disk)\s+[^)]+\)", Path(self.path).stem, re.I)
+        return (
+            self.name + " " + tag[0] if tag and tag[0] not in self.name else self.name
+        )
+
+    def matches(self, query):
+        return query in (self.path + " " + self.name).casefold() or any(
+            query in filename.casefold()
+            for disc in self.discs
+            for filename in [disc["path"], *disc["files"], *disc["missing"]]
+        )
+
     @property
     def system(self):
         return self.path.split("/", 1)[0]
@@ -153,70 +181,11 @@ class Game:
             **{k: self.data.get(k, "") for k in FIELDS},
             missing="|".join(self.missing),
             issue=self.issue,
+            disc_count=len(self.discs),
+            discs_present=self.disc_count,
+            disc_paths=[d["path"] for d in self.discs],
+            missing_files=[p for d in self.discs for p in d["missing"]],
         )
-
-
-def bundles(store, files, errors, progress=None, *, strict=False):
-    edges = {}
-    for n, path in enumerate(files, 1):
-        ext = Path(path).suffix.lower()
-        if ext not in (".cue", ".m3u", ".gdi"):
-            continue
-        if progress:
-            progress(tr("Leyendo pistas · {}/{} · {}").format(n, len(files), path))
-        try:
-            lines = store.read(path, CHUNK).decode("utf-8-sig").splitlines()
-            if ext == ".cue":
-                refs = [
-                    re.match(r"\s*FILE\s+(.+?)\s+\S+\s*$", s, re.I)[1].strip('"')
-                    for s in lines
-                    if s.lstrip().upper().startswith("FILE ")
-                ]
-            elif ext == ".gdi":
-                import shlex
-
-                refs = [shlex.split(s)[4] for s in lines[1:] if s.strip()]
-            else:
-                refs = [
-                    s.strip()
-                    for s in lines
-                    if s.strip() and not s.lstrip().startswith("#")
-                ]
-            parts = [str(Path(path).parent / relative(r)) for r in refs]
-            if not parts or any(p not in files for p in parts):
-                raise ValueError(tr("Pistas ausentes o no admitidas"))
-            edges[path] = parts
-        except (OSError, ValueError, TypeError, IndexError) as e:
-            if strict and isinstance(e, OSError):
-                raise
-            errors.append(f"{path}: {e}")
-            edges[path] = None
-
-    def collect(path, seen):
-        if path in seen or len(seen) > 12 or edges.get(path, []) is None:
-            raise ValueError
-        group = {}
-        for child in edges.get(path, []):
-            group.update(collect(child, seen | {path}))
-        group[path] = files[path]
-        return group
-
-    complete = {}
-    for n, path in enumerate(edges, 1):
-        if progress and n % 64 == 1:
-            progress(tr("Agrupando pistas · {}/{} · {}").format(n, len(edges), path))
-        try:
-            complete[path] = collect(path, set())
-        except ValueError:
-            errors.append(tr("{}: conjunto incompleto").format(path))
-    children = {p for k, v in complete.items() for p in v if p != k}
-    for path, size in files.items():
-        if path not in children:
-            yield (
-                path,
-                complete.get(path, {path: size}),
-                path in edges and path not in complete,
-            )
 
 
 def sort_key(game):
@@ -296,7 +265,9 @@ def _scan(store, systems, progress, reader=None, *, strict=False):
             if system + "/" + name not in files:
                 errors.append(tr("{}/{}: sin ROM compatible").format(system, name))
         listings = {}
-        for path, parts, bad in bundles(store, files, errors, progress, strict=strict):
+        for path, parts, issue, discs in bundles(
+            store, files, errors, progress, strict=strict
+        ):
             node = nodes.get(path.split("/", 1)[1])
             data = (
                 {k: (node.findtext(k) or "").strip() for k in FIELDS}
@@ -309,8 +280,9 @@ def _scan(store, systems, progress, reader=None, *, strict=False):
                 data,
                 {},
                 parts,
-                tr("Conjunto incompleto") if bad else broken,
+                issue or broken,
                 version,
+                discs,
             )
             for k in MEDIA:
                 if not data.get(k):
@@ -349,7 +321,25 @@ def _scan(store, systems, progress, reader=None, *, strict=False):
     return dict(sorted(rows.items(), key=lambda item: sort_key(item[1]))), errors
 
 
-def _matching_hashes(a, b, left, right, paths, progress):
+def disc_index(rows):
+    """Match loose files to playlist members without creating extra library titles."""
+    result = {}
+    for game in rows.values():
+        for disc in game.discs:
+            path = disc["path"]
+            if path not in game.parts or path in rows or path in result:
+                continue
+            parts = {p: game.parts[p] for p in disc["files"]}
+            result[path] = Game(
+                path,
+                sum(parts.values()),
+                parts=parts,
+                issue=tr("Conjunto incompleto") if disc["missing"] else "",
+            )
+    return result
+
+
+def _matching_hashes(a, b, left, right, paths, progress, reuse=()):
     """Reuse only results from this comparison or preflight."""
     checks = []
     for store in (a, b):
@@ -366,7 +356,7 @@ def _matching_hashes(a, b, left, right, paths, progress):
             and x.parts == y.parts
             for part in x.parts
         )
-        checks.append(store.hashes(parts, progress))
+        checks.append(store.hashes(chain(parts, reuse), progress))
 
     def digest(store, cache, path):
         if path in cache:
@@ -382,13 +372,16 @@ def _matching_hashes(a, b, left, right, paths, progress):
 
 def compare(left, right, a, b, verify=False, progress=None):
     result = {}
-    if verify:
-        same_content = _matching_hashes(a, b, left, right, left, progress)
-
     paths = sorted(
         left.keys() | right.keys(),
         key=lambda p: sort_key(left.get(p) or right[p]),
     )
+    # Only expose a member here if its counterpart is a standalone disc.
+    # Preserve the grouped title keys for the library and save matching.
+    left = disc_index(left) | left
+    right = disc_index(right) | right
+    if verify:
+        same_content = _matching_hashes(a, b, left, right, paths, progress)
     for n, path in enumerate(paths, 1):
         if progress and (verify or n % 250 == 1):
             stage = "SHA-256" if verify else tr("Comparando")
@@ -422,6 +415,9 @@ def export(rows, fmt, comparison=None, card_info=None):
         fields.append("device_card")
     for game in rows:
         rec = game.record()
+        if fmt == "csv":
+            for key in ("disc_paths", "missing_files"):
+                rec[key] = "|".join(rec[key])
         if card_info:
             rec["device_card"] = card_info(game.path)
         if comparison is not None:
@@ -432,6 +428,43 @@ def export(rows, fmt, comparison=None, card_info=None):
                 device_missing="|".join(device[p].missing) if p in device else None,
             )
         records.append(rec)
+    return serialize(records, fields, fmt)
+
+
+def export_discs(rows, fmt):
+    fields = [
+        "system",
+        "title",
+        "playlist",
+        "disc",
+        "path",
+        "status",
+        "size",
+        "files",
+        "missing_files",
+    ]
+    records = []
+    for game in rows:
+        for i, disc in enumerate(game.discs, 1):
+            files = disc["files"]
+            missing = disc["missing"]
+            records.append(
+                dict(
+                    system=game.system,
+                    title=game.name,
+                    playlist=game.path,
+                    disc=i,
+                    path=disc["path"],
+                    status="missing" if missing else "present",
+                    size=sum(game.parts[f] for f in files),
+                    files=files if fmt == "json" else "|".join(files),
+                    missing_files=missing if fmt == "json" else "|".join(missing),
+                )
+            )
+    return serialize(records, fields, fmt)
+
+
+def serialize(records, fields, fmt):
     if fmt == "json":
         return json.dumps(records, ensure_ascii=False, indent=2)
     out = io.StringIO()
@@ -590,14 +623,34 @@ def plan(source, target, rows, other, paths, metadata=True, progress=None):
     files = {}
     edits = {}
     paths = list(paths)
-    same_content = _matching_hashes(source, target, rows, other, paths, progress)
+    members = disc_index(other)
+    # A playlist may be missing while its discs already exist on the other side.
+    # Reuse only inventoried files and verify their bytes before skipping them.
+    known = {}
+    if any(p in rows and rows[p].discs and p not in other for p in paths):
+        for existing in other.values():
+            if not existing.issue:
+                known.update(existing.parts)
+    reuse = {
+        part
+        for path in paths
+        if path in rows
+        and rows[path].discs
+        and not rows[path].issue
+        and path not in other
+        for part, size in rows[path].parts.items()
+        if part != path and known.get(part) == size
+    }
+    same_content = _matching_hashes(
+        source, target, rows, members | other, paths, progress, reuse
+    )
     for n, path in enumerate(paths, 1):
         if progress:
             progress(f"{n}/{len(paths)} · {path}")
         game = rows.get(path)
         if not game or game.issue:
             raise ValueError(tr("No se puede copiar {}").format(path))
-        dest = other.get(path)
+        dest = other.get(path) or members.get(path)
         if dest:
             if (
                 dest.issue
@@ -609,6 +662,10 @@ def plan(source, target, rows, other, paths, metadata=True, progress=None):
             for part, size in game.parts.items():
                 if part in files:
                     continue
+                if game.discs and part != path and part in known:
+                    if size != known[part] or not same_content(part):
+                        raise ValueError(tr("Conflicto: ") + part)
+                    continue
                 target.path(part)
                 try:
                     target.stat(part)
@@ -616,7 +673,7 @@ def plan(source, target, rows, other, paths, metadata=True, progress=None):
                     files[part] = size
                 else:
                     raise ValueError(tr("Ya existe: ") + part)
-        if metadata:
+        if metadata and path not in members:
             keep = (
                 "name",
                 "desc",

@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from contextlib import ExitStack
 from pathlib import Path
 
-from .catalog import apply_metadata, compare, execute, export, plan, scan
+from .catalog import apply_metadata, compare, execute, export, export_discs, plan, scan
 from .i18n import tr
 from .providers import download, lookup
 from .storage import Store, connect, probe
@@ -71,7 +71,7 @@ def run(args):
             r
             for r in inventory.values()
             if (not args.missing or args.missing in r.missing)
-            and (not args.search or args.search.casefold() in r.name.casefold())
+            and (not args.search or r.matches(args.search.casefold()))
             and (not args.favorites or r.data.get("favorite") == "true")
             and (not args.never_played or r.data.get("playcount", "") in ("", "0"))
         ]
@@ -86,9 +86,13 @@ def run(args):
             print(tr("{} ROMs · {} incidencias").format(len(rows), len(issues)))
         elif args.action == "list":
             for r in rows:
-                print(r.name, r.system, r.path, ",".join(r.missing), sep="\t")
-        elif args.action == "export":
-            data = export(rows, args.format, comparison)
+                print(r.display_name, r.system, r.path, ",".join(r.missing), sep="\t")
+        elif args.action in ("export", "discs"):
+            data = (
+                export_discs(rows, args.format)
+                if args.action == "discs"
+                else export(rows, args.format, comparison)
+            )
             if args.output:
                 with Path(args.output).open(
                     "x",
@@ -173,7 +177,7 @@ def main():
         "action",
         nargs="?",
         default="gui",
-        choices="gui scan list audit doctor export duplicates probe compare sync enrich backups restore saves save-backup save-restore save-history".split(),
+        choices="gui scan list audit doctor export discs duplicates probe compare sync enrich backups restore saves save-backup save-restore save-history".split(),
     )
     parser.add_argument("root", nargs="?")
     for option in ("host", "user", "key", "device", "path", "id", "output", "search"):

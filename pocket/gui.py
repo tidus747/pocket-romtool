@@ -22,6 +22,8 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QScrollArea,
     QTableView,
+    QTreeWidget,
+    QTreeWidgetItem,
 )
 
 from . import i18n, panels, storage
@@ -128,7 +130,7 @@ class LibraryRows(QAbstractTableModel):
                 return QColor("#ffbc84" if r.missing else "#a5ed8f")
             return QColor({1: "#9aa9bc", 3: "#f7cf71", 5: "#8bbaff"}[col])
         if col == 0:
-            return " " + r.name
+            return " " + r.display_name
         if col == 1:
             return r.system.upper()
         if col == 2:
@@ -186,7 +188,7 @@ class Window(QMainWindow):
         switch = button("EN" if i18n.LANG == "es" else "ES", self.language)
         switch.setFixedWidth(44)
         s.addWidget(row(label("▣  Pocket", "brand"), None, switch))
-        s.addWidget(label(" R O M T O O L    /   0.2.6", "caps"))
+        s.addWidget(label(" R O M T O O L    /   0.2.7", "caps"))
         s.addSpacing(2)
         self.open_button = button(tr("＋  Abrir carpeta PC"), self.open_pc)
         s.addWidget(self.open_button)
@@ -252,6 +254,7 @@ class Window(QMainWindow):
         self.pending.addItems(
             [tr("Todos los datos"), tr("Incompletos")]
             + [tr("Sin ") + v.lower() for v in FIELDS.values()]
+            + [tr("Listas M3U"), tr("Discos pendientes")]
         )
         for control in (self.filter, self.pending):
             control.currentIndexChanged.connect(self.render)
@@ -308,6 +311,9 @@ class Window(QMainWindow):
         for w in (self.name, self.meta, self.path, self.desc, self.gaps):
             w.setMaximumWidth(215)
             d.addWidget(w, 1 if w == self.desc else 0)
+        self.disc_button = button("", self.show_discs)
+        self.disc_button.hide()
+        d.addWidget(self.disc_button)
         self.edit_button = button(tr("Editar ficha y portada"), self.edit)
         self.game_saves = button(
             tr("Partidas del juego"), lambda: panels.open_saves(self, True)
@@ -784,8 +790,12 @@ class Window(QMainWindow):
         if len(self.cards) != 2 or not self.views:
             return ""
         if not self.combined:
-            return f"SD {self.card.currentIndex()}" if path in self.right else ""
-        return " + ".join(f"SD {i}" for i in (1, 2) if path in self.views[i].rows)
+            return (
+                f"SD {self.card.currentIndex()}"
+                if self.views[self.card.currentIndex()].contains(path)
+                else ""
+            )
+        return " + ".join(f"SD {i}" for i in (1, 2) if self.views[i].contains(path))
 
     def refresh(self, verify=False):
         if self.offline:
@@ -913,14 +923,25 @@ class Window(QMainWindow):
             r = self.preferred(p)[1]
             if self.system and self.system != r.system:
                 continue
-            if query not in (p + " " + r.name).casefold():
+            if query and not any(g and g.matches(query) for _, g in self.sources(p)):
                 continue
             if state and list(STATES)[state - 1] != st:
                 continue
             if pending == 1 and not r.missing:
                 continue
-            if pending >= 2 and list(FIELDS)[pending - 2] not in r.missing:
+            if (
+                2 <= pending < 2 + len(FIELDS)
+                and list(FIELDS)[pending - 2] not in r.missing
+            ):
                 continue
+            if pending >= 2 + len(FIELDS):
+                if not any(
+                    g
+                    and g.discs
+                    and (pending == 2 + len(FIELDS) or g.disc_count < len(g.discs))
+                    for _, g in self.sources(p)
+                ):
+                    continue
             self.visible.append(p)
         t = self.table
         self.library_rows.replace(self.visible, self.combined)
@@ -965,6 +986,7 @@ class Window(QMainWindow):
             )
         )
         self.cover.clear()
+        self.disc_button.hide()
         if not paths:
             for w in (self.name, self.path, self.meta, self.gaps, self.desc):
                 w.clear()
@@ -976,6 +998,11 @@ class Window(QMainWindow):
             )
             return
         store, r = self.preferred(paths[0])
+        if r.discs:
+            self.disc_button.setText(
+                tr("Ver discos · {}/{}").format(r.disc_count, len(r.discs))
+            )
+            self.disc_button.show()
         self.name.setText(
             self.name.fontMetrics().elidedText(r.name, Qt.ElideRight, 210)
         )
@@ -1003,6 +1030,113 @@ class Window(QMainWindow):
             self.gaps.setText(tr("Revisar · ") + r.issue[:65])
         if r.art and not self.busy:
             self.timer.start(140)
+
+    def source_rows(self):
+        if self.pc:
+            yield "PC", self.left
+        if self.combined and self.views:
+            for i in (1, 2):
+                yield f"SD {i}", self.views[i].rows
+        elif self.device:
+            name = f"SD {self.card.currentIndex()}" if len(self.cards) == 2 else "R36"
+            yield name, self.right
+
+    def sources(self, path):
+        for name, rows in self.source_rows():
+            yield name, rows.get(path)
+
+    def show_discs(self):
+        paths = self.selected()
+        if not paths:
+            return
+        path = paths[0]
+        game = self.preferred(path)[1]
+        dlg = Dialog(self, game.name)
+        dlg.resize(850, 460)
+        dlg.layout_.addWidget(label(path, "sub"))
+        tree = QTreeWidget()
+        tree.setHeaderLabels(
+            [tr("Disco y archivos"), tr("Origen"), tr("Estado"), tr("Tamaño")]
+        )
+        tree.setStyleSheet(
+            "QTreeWidget {border:0;alternate-background-color:#151c26;selection-background-color:#263e36;}"
+            "QTreeWidget::item {height:29px;border-bottom:1px solid #202934;}"
+        )
+        tree.setAlternatingRowColors(True)
+        tree.setUniformRowHeights(True)
+        tree.header().setStretchLastSection(False)
+        tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        for i, width in enumerate([0, 80, 110, 110]):
+            if i:
+                tree.setColumnWidth(i, width)
+        for source, rows in self.source_rows():
+            item = rows.get(path)
+            if item and item.discs:
+                discs, sizes = item.discs, item.parts
+            elif any(d["path"] in rows for d in game.discs):
+                # Show matching loose discs in the reference playlist's order.
+                source += " *"
+                discs, sizes = [], {}
+                for ref in game.discs:
+                    name = ref["path"]
+                    loose = rows.get(name)
+                    if loose:
+                        sizes.update(loose.parts)
+                    discs.append(
+                        dict(
+                            path=name,
+                            files=list(loose.parts) if loose else [],
+                            missing=([loose.issue] if loose.issue else [])
+                            if loose
+                            else [name],
+                        )
+                    )
+            else:
+                continue
+            for number, disc in enumerate(discs, 1):
+                missing = disc["missing"]
+                files = disc["files"]
+                name = disc["path"] or tr("Ruta no admitida")
+                status = tr("Incompleto") if missing else tr("Presente")
+                row_item = QTreeWidgetItem(
+                    tree,
+                    [
+                        f"{number:02}   {name}",
+                        source,
+                        status,
+                        size(sum(sizes[f] for f in files)),
+                    ],
+                )
+                row_item.setToolTip(0, name)
+                row_item.setForeground(2, QColor("#ff917d" if missing else "#bcf775"))
+                for part in files:
+                    if part != name:
+                        child = QTreeWidgetItem(
+                            row_item,
+                            [part, source, tr("Presente"), size(sizes[part])],
+                        )
+                        child.setToolTip(0, part)
+                for part in missing:
+                    if part == name:
+                        continue
+                    child = QTreeWidgetItem(
+                        row_item, [part, source, tr("Revisar"), "—"]
+                    )
+                    child.setToolTip(0, part)
+                    child.setForeground(2, QColor("#ff917d"))
+                row_item.setExpanded(bool(missing))
+        dlg.layout_.addWidget(tree)
+        dlg.layout_.addWidget(
+            label(
+                tr(
+                    "Orden M3U · Despliega un disco para ver sus pistas. El asterisco indica discos sueltos sin esta lista."
+                ),
+                "sub",
+            )
+        )
+        dlg.layout_.addWidget(button(tr("Cerrar"), dlg.accept))
+        dlg.exec()
+        dlg.deleteLater()
 
     def preview(self):
         if self.busy or not self.selected():

@@ -10,7 +10,7 @@
 
 </div>
 
-**0.2.6 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
+**0.2.7 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
 
 **English** · A local-first EmulationStation manager for Linux. Compare a PC library with a mounted card or an SSH/SFTP handheld, preview additive transfers, verify files and curate artwork. Try `uv run pocket-romtool --demo`. See the [English instructions](README.en.md). Device reports and translations are welcome. [Contributor guide](CONTRIBUTING.md).
 
@@ -18,26 +18,26 @@
 
 ### Debian 13
 
-[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.6/pocket-romtool_0.2.6-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.6/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.6)
+[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.7/pocket-romtool_0.2.7-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.7/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.7)
 
 Guarda ambos archivos en una misma carpeta del PC. Desde esa carpeta ejecuta primero la comprobación. Continúa solo si indica que el .deb es correcto.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.6-1_all.deb
+sudo apt install ./pocket-romtool_0.2.7-1_all.deb
 pocket-romtool --demo
 ```
 
-Si tienes la 0.2.5, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.5) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.5-1_all.deb`.
+Si tienes la 0.2.6, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.6) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.6-1_all.deb`.
 
 APT instala las dependencias del sistema. Abre **Pocket ROMtool** desde el menú de juegos o ejecuta `pocket-romtool` como usuario normal. El lanzador incluye una acción para la demo. Para escuchar audio en el PC puedes instalar `ffmpeg`. Con `sudo apt remove pocket-romtool` se desinstala la aplicación y se conservan los perfiles y copias de usuario.
 
 ### Otros escritorios Linux
 
-Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.6/pocket_romtool-0.2.6-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
+Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.7/pocket_romtool-0.2.7-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.6-py3-none-any.whl pocket-romtool --demo
+uvx --from ./pocket_romtool-0.2.7-py3-none-any.whl pocket-romtool --demo
 ```
 
 [Crear los paquetes](packaging/README.md)
@@ -104,6 +104,22 @@ Puedes editar la ficha mientras se descarga la portada. Las últimas 32 vistas p
 **Ambas tarjetas** reúne las rutas de los dos índices. La columna SD y el campo `device_card` de CSV/JSON indican el origen. Una misma ruta en ambas aparece una sola vez, marcada **1+2 · Revisar**. Selecciona **SD 1** o **SD 2** en el panel izquierdo para comparar cada copia, sincronizar o editar fichas. Para personalizar la consola puedes mantener la vista conjunta. Cambiar de vista reutiliza el último análisis. Pulsa **Actualizar** tras modificar archivos fuera de la aplicación. En **Partidas y slots**, el selector distingue los dos orígenes y sus historiales. La terminal trabaja con una raíz por ejecución.
 
 Durante el análisis verás la ruta, el sistema actual, un contador de ROMs y el tiempo transcurrido. La barra indica actividad. Tras cinco segundos sin cambios aparece el tiempo desde la última actualización. **Cancelar lectura** espera a que termine la operación en curso y descarta el análisis parcial. Pulsa **Actualizar** para repetirlo.
+
+## Juegos multidisco
+
+Una lista M3U indica qué archivos abrir y en qué orden. Pocket ROMtool conserva una ficha por lista. El contador **3/4 discos** indica que tres de las cuatro entradas están completas. En **Ver discos** puedes revisar la ruta, la tarjeta y el tamaño de cada disco y desplegar las pistas de los CUE o GDI. El asterisco identifica un origen con discos sueltos que comparten ruta relativa con la lista. La presencia se comprueba por archivo. Usa **Verificar** para comparar el contenido entre bibliotecas.
+
+- Selecciona **Listas M3U** o **Discos pendientes** en el filtro de datos. Busca también por archivo de disco o pista. Para probarlo sin consola, abre `pocket-romtool --demo` y busca **Nova Strike**.
+- Se admiten M3U y M3U8 en UTF-8, comentarios, subcarpetas y directorios como `.hidden` y `.discs`. Las referencias deben quedar dentro del mismo sistema y la misma raíz. Una ruta absoluta dentro de esa raíz se muestra para revisión y bloquea la copia de la lista. Los enlaces y las referencias externas no se siguen.
+- Al comparar, un CHD o CUE suelto se reconoce también dentro de una lista de la otra biblioteca si coincide la ruta relativa. El propio M3U puede existir solo en un lado. Los discos existentes se reutilizan tras verificar SHA-256. Se copian primero pistas y discos, y la lista al final. Los conjuntos incompletos y los conflictos quedan bloqueados. No se crean listas a partir de nombres parecidos.
+- Tras actualizar la aplicación, conecta la consola y pulsa **Actualizar** en el sistema elegido para renovar el índice anterior. El detalle queda disponible sin conexión.
+
+El CSV general añade `disc_count`, `discs_present`, `disc_paths` y `missing_files`. Para obtener una fila por entrada de la lista, usa uno de estos comandos sobre tu raíz de ROMs.
+
+```bash
+romtool discs ~/ROMs --system psx --output discos.csv
+romtool discs ~/ROMs --system psx --format json --output discos.json
+```
 
 ## Entender la vista
 

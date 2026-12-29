@@ -192,6 +192,32 @@ with login() as ssh:
     print("XML save + restore OK, UTF-8, covers, SSH and SFTP")
     remote_card.close()
     print("Remote Linux: 501 titles, batched hashes, conflict, upload and SFTP fallback OK")
+    multidisc = home / "card2/psx"
+    hidden = multidisc / ".hidden"
+    hidden.mkdir(parents=True,exist_ok=True)
+    names = [f".hidden/Example (Disc {n}).chd" for n in range(1,5)]
+    playlist = multidisc/"Example.m3u"
+    playlist.write_text("#EXTM3U\n"+"\n".join(names),encoding="utf-8-sig")
+    for name in names:
+        (multidisc/name).write_bytes(name.encode())
+    from pocket.library import Library
+    for use_python in (True,False):
+        cards[1].fast = use_python
+        cache = Library(home/f"discs-{use_python}.sqlite3")
+        def catalogue():
+            _,views = cache.refresh(None,cards,False,lambda _:None,["psx"])
+            assert cards[1].fast == use_python
+            return views[2].rows["psx/Example.m3u"]
+        game = catalogue()
+        assert game.disc_count == 4 and len(game.parts) == 5
+        assert catalogue()==game and cache.reused==2
+        (multidisc/names[2]).unlink()
+        partial = catalogue()
+        assert partial.disc_count==3 and partial.discs[2]["missing"]==["psx/"+names[2]]
+        assert partial.issue
+        (multidisc/names[2]).write_bytes(names[2].encode())
+        assert catalogue()==game
+    print("M3U OK, SD2, hidden discs, missing disc 3, SSH, SFTP and SQLite")
     from pocket import frontend as es
     for card,name in (("card","Old"),("card2","New")):
         theme=home/card/"themes"/name

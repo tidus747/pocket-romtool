@@ -50,7 +50,15 @@ def key(store):
 
 def encode(game):
     return json.dumps(
-        [game.size, game.data, game.art, game.parts, game.issue, game.xml_hash],
+        [
+            game.size,
+            game.data,
+            game.art,
+            game.parts,
+            game.issue,
+            game.xml_hash,
+            game.discs,
+        ],
         separators=(",", ":"),
     )
 

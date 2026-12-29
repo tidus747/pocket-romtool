@@ -1,4 +1,4 @@
-# Pocket ROMtool 0.2.6
+# Pocket ROMtool 0.2.7
 
 [Español](README.md) · [Website](https://tidus747.github.io/pocket-romtool/en.html) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
 
@@ -10,26 +10,26 @@ Compare a Linux PC library with an EmulationStation handheld over SSH/SFTP or mo
 
 ### Debian 13
 
-[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.6/pocket-romtool_0.2.6-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.6/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.6)
+[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.7/pocket-romtool_0.2.7-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.7/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.7)
 
 Save both files to the same folder on your PC. From that folder run the check first. Continue only if it reports OK for the .deb.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.6-1_all.deb
+sudo apt install ./pocket-romtool_0.2.7-1_all.deb
 pocket-romtool --lang en --demo
 ```
 
-Upgrading from 0.2.5? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.5) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.5-1_all.deb`.
+Upgrading from 0.2.6? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.6) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.6-1_all.deb`.
 
 APT installs the system dependencies. Open **Pocket ROMtool** from the Games menu or run `pocket-romtool` as a regular user. The desktop entry includes a demo action. For optional audio preview install `ffmpeg`. Remove with `sudo apt remove pocket-romtool`. User settings and backups stay in your home directory.
 
 ### Other Linux desktops
 
-Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.6/pocket_romtool-0.2.6-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
+Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.7/pocket_romtool-0.2.7-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.6-py3-none-any.whl pocket-romtool --lang en --demo
+uvx --from ./pocket_romtool-0.2.7-py3-none-any.whl pocket-romtool --lang en --demo
 ```
 
 [Build packages](packaging/README.md)
@@ -96,6 +96,22 @@ The activity window shows the current path, system, ROM count and elapsed time. 
 3. Close the emulator and frontend before writes. Start with a spare copy of one system. Check free space first. For SD access, power down before removing the card and eject it before reinsertion. Never mount the same partition on two hosts at once.
 4. Search or filter by platform, status or missing metadata. **PC only** and **Device only** refer to relative paths. **Unverified** means the sizes match. **Verify** reads all matching files and compares SHA-256, which can be slow over Wi-Fi. **Identical** applies to game bytes. Metadata can differ. Conflicts and incomplete sets are blocked. Basic UTF-8 CUE, GDI and M3U sets are grouped with their tracks.
 5. Pick the copy direction, select rows with Ctrl or Shift and review the plan. Copies add absent ROMs and fill empty fields. Transfers never delete ROMs or propagate saves, favorites or statistics. Each file is verified and published separately. Interrupted batches can leave completed files or temporary data. Scan and verify before retrying.
+
+## Multi-disc games
+
+A playlist references disc files in order. The library keeps one title per M3U. **3/4 discs** means that three of four entries are complete. **View discs** shows each path, source and size. Expand CUE or GDI entries to see their tracks. An asterisk marks matching loose discs on a source without that playlist. Use **Verify** for content comparisons.
+
+- Use the **M3U playlists** or **Missing discs** data filter. Search by disc or track filename. Try **Nova Strike** in `pocket-romtool --lang en --demo`.
+- UTF-8 M3U and M3U8 lists can include comments, subdirectories and folders such as `.hidden` and `.discs`. Paths must stay inside the same system and root. Absolute paths within that root are shown for review and block playlist transfers. Links and external references are never followed.
+- A loose CHD or CUE can match a member of a playlist on the other side by relative path. The playlist itself may exist on just one side. Existing discs are reused after SHA-256 verification. Tracks and discs are copied before the playlist. Conflicts and incomplete sets block the transfer. No playlists are inferred from similar names.
+- After upgrading, connect and **Refresh** the selected system to update its old index. The details remain available offline.
+
+General exports include `disc_count`, `discs_present`, `disc_paths` and `missing_files`. For one row per playlist entry, use either command with your ROM root.
+
+```bash
+romtool discs ~/ROMs --system psx --output discs.csv
+romtool discs ~/ROMs --system psx --format json --output discs.json
+```
 
 ## Covers and metadata
 

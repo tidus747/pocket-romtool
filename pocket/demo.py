@@ -119,9 +119,16 @@ def populate(root):
                 + ("chd" if system == "psx" else {"snes": "sfc"}.get(system, system))
             )
             (folder / system).mkdir(exist_ok=True)
-            (folder / path).write_text(
-                name + (" v2" if side == "device" and name == "Echo Falls" else "")
-            )
+            if name == "Nova Strike":
+                path = "psx/Nova Strike.m3u"
+                discs = [f"Nova Strike (Disc {n}).chd" for n in range(1, 5)]
+                (folder / path).write_text("\n".join(discs))
+                for disc in discs:
+                    (folder / "psx" / disc).write_text(disc)
+            else:
+                (folder / path).write_text(
+                    name + (" v2" if side == "device" and name == "Echo Falls" else "")
+                )
             art = {} if i % 4 == 3 else {"image": poster(name, i)}
             if i % 2 == 0:
                 art.update(thumbnail=art["image"])

@@ -26,6 +26,23 @@ def tr(message):
 
 
 ENGLISH = {
+    "Disco y archivos": "Disc and files",
+    "Discos pendientes": "Missing discs",
+    "Estado": "Status",
+    "Incompleto": "Incomplete",
+    "Listas M3U": "M3U playlists",
+    "Orden M3U · Despliega un disco para ver sus pistas. El asterisco indica discos sueltos sin esta lista.": "M3U order · Expand a disc to see its tracks. An asterisk marks loose discs without this playlist.",
+    "Origen": "Source",
+    "Pista CUE no válida": "Invalid CUE track",
+    "Presente": "Present",
+    "Referencia circular o demasiado profunda · ": "Circular or too deeply nested reference · ",
+    "Ruta absoluta en la lista. Usa rutas relativas para copiar.": "Absolute path in the list. Use relative paths before copying.",
+    "Ruta no admitida": "Unsupported path",
+    "Tamaño": "Size",
+    "Ver discos · {}/{}": "View discs · {}/{}",
+    "discos": "discs",
+    "disco": "disc",
+    "{}: ruta no admitida · {}": "{}: unsupported path · {}",
     "Ficha guardada · ": "Details saved · ",
     "Ficha guardada. Actualiza el índice local.": "Details saved. Refresh the local index.",
     "Comprobando cambios · {} entradas · {}": "Checking changes · {} entries · {}",

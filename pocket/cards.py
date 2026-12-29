@@ -1,9 +1,9 @@
 """Each card owns its own file namespace, game lists and backup identity."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 
-from .catalog import compare, scan, sort_key, system_folders
+from .catalog import compare, disc_index, scan, sort_key, system_folders
 from .i18n import tr
 from .storage import Store
 
@@ -11,9 +11,9 @@ from .storage import Store
 def open_cards(config, ssh=None):
     cards = []
     try:
-        for field in ("root", "root2"):
-            if field == "root" or config.get(field):
-                cards.append(Store(config[field], ssh))
+        for key in ("root", "root2"):
+            if key == "root" or config.get(key):
+                cards.append(Store(config[key], ssh))
         if len(cards) == 2:
             a, b = [PurePosixPath(c.root) for c in cards]
             if a.is_relative_to(b) or b.is_relative_to(a):
@@ -32,6 +32,10 @@ class Index:
     rows: dict
     states: dict
     errors: list
+    members: set = field(default_factory=set)
+
+    def contains(self, path):
+        return path in self.rows or path in self.members
 
 
 def available_systems(pc, cards, step):
@@ -66,7 +70,7 @@ def read_libraries(pc, cards, verify, step, systems=None, *, loader=scan):
             verify,
             lambda msg, name=name, card=card: step(f"{name} · {card.root}\n{msg}"),
         )
-        views.append(Index(rows, states, issues + errors))
+        views.append(Index(rows, states, issues + errors, set(disc_index(rows))))
     if not cards:
         views.append(Index({}, compare(left, {}, pc, None), issues))
     if len(cards) == 2:
@@ -84,9 +88,14 @@ def read_libraries(pc, cards, verify, step, systems=None, *, loader=scan):
             a.states.keys() | b.states.keys(),
             key=lambda p: sort_key(left.get(p) or rows[p]),
         ):
-            if path in a.rows and path in b.rows:
+            present = [v for v in (a, b) if v.contains(path)]
+            if len(present) == 2:
                 states[path] = "blocked"
             else:
-                states[path] = (b if path in b.rows else a).states[path]
+                states[path] = (
+                    present[0].states[path]
+                    if present
+                    else a.states.get(path, b.states.get(path))
+                )
         views.insert(0, Index(rows, states, errors))
     return left, views

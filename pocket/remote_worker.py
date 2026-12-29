@@ -7,6 +7,15 @@ import stat
 import sys
 from contextlib import contextmanager
 
+DISC_FOLDERS = {
+    ".hidden",
+    ".discs",
+    ".disks",
+    ".multidisc",
+    ".multidisk",
+    ".multi-disc",
+    ".multi-disk",
+}
 MIB = 1024 * 1024
 DIR = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 
@@ -67,9 +76,10 @@ def inventory(root, request):
         with os.scandir(fd) as entries:
             for entry in entries:
                 name = entry.name
-                if name.startswith(".") or (
-                    depth == 0 and systems and name not in systems
-                ):
+                if (
+                    name.startswith(".")
+                    and (depth == 0 or name.lower() not in DISC_FOLDERS)
+                ) or (depth == 0 and systems and name not in systems):
                     continue
                 attrs = entry.stat(follow_symlinks=False)
                 is_dir = stat.S_ISDIR(attrs.st_mode)
@@ -83,7 +93,9 @@ def inventory(root, request):
                 elif stat.S_ISREG(attrs.st_mode):
                     batch.append([name, attrs.st_size])
                     xml = depth == 1 and name == "gamelist.xml"
-                    descriptor = name.lower().endswith((".m3u", ".cue", ".gdi"))
+                    descriptor = name.lower().endswith(
+                        (".m3u", ".m3u8", ".cue", ".gdi")
+                    )
                     if not artwork and (xml or descriptor):
                         size = attrs.st_size
                         if size <= min(remaining, 24 * MIB if xml else MIB):
@@ -127,7 +139,7 @@ def signature(system, entries, skip, report):
         rows = []
         report(folder, count)
         for name, mode, size, modified in entries(folder):
-            if name.startswith("."):
+            if name.startswith(".") and name.lower() not in DISC_FOLDERS:
                 continue
             if stat.S_ISDIR(mode):
                 if name.lower() in skip and name.lower() not in art:
@@ -135,6 +147,9 @@ def signature(system, entries, skip, report):
                 children.append(folder + "/" + name)
                 rows.append((name, "d"))
             elif stat.S_ISREG(mode):
+                # Invalidate pre-disc-detail SQLite entries only for affected systems.
+                if name.lower().endswith((".m3u", ".m3u8", ".cue", ".gdi")):
+                    rows.append((name, "descriptor-v2"))
                 rows.append((name, "f", size, modified))
             else:
                 rows.append((name, "x"))
