@@ -2,7 +2,7 @@ import os
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtTest import QTest
+from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 
 from pocket import storage
@@ -20,10 +20,19 @@ class Desktop(unittest.TestCase):
         self.addCleanup(w.close)
         w.show()
         setup_demo(w)
-        for _ in range(100):
-            QTest.qWait(20)
+        # Let the worker acquire the GIL while Qt handles queued signals.
+        loop = QEventLoop()
+        timer = QTimer()
+
+        def ready():
             if not w.busy and w.cover.pixmap() and not w.cover.pixmap().isNull():
-                break
+                loop.quit()
+
+        timer.timeout.connect(ready)
+        timer.start(25)
+        QTimer.singleShot(15000, loop.quit)
+        loop.exec()
+        timer.stop()
         self.assertFalse(w.busy)
         self.assertEqual(w.table.rowCount(), 14)
         self.assertEqual(w.name.text(), "Alpine Shift")

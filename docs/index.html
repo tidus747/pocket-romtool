@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket ROMtool | Tu biblioteca retro en Linux</title>
+<meta name="description" content="Compara y organiza tu biblioteca de EmulationStation en el PC y en tu consola. Aplicación libre para Linux con escritorio y terminal.">
+<meta name="theme-color" content="#111519">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header><nav class="wrap"><a class="brand" href="#inicio"><img alt="" src="assets/mark.svg" width="32" height="32">Pocket <em>ROMtool</em></a>
+<div class="links"><a href="#biblioteca">Biblioteca</a><a href="#instalar">Instalar</a><a href="#colabora">Colaborar</a></div>
+<a class="git" href="https://github.com/tidus747/pocket-romtool">GitHub →</a></nav></header>
+<main id="inicio">
+<section class="hero wrap">
+<div class="intro">
+<div class="kicker"><i></i> V.0.1.0 &nbsp; / &nbsp; LINUX &nbsp; / &nbsp; GPLv3</div>
+<h1>Tus ROMs,<br><em>en su sitio.</em></h1>
+<p>Compara el PC con tu consola, completa las portadas que faltan y elige qué juegos llevarte. Desde el escritorio o la terminal.</p>
+<div class="actions"><a class="cta" href="#instalar">Probar en Linux <span>↓</span></a><a class="secondary" href="#biblioteca">Ver la aplicación</a></div>
+<small>SSH y SFTP &nbsp; · &nbsp; SD o USB montado &nbsp; · &nbsp; EmulationStation</small>
+</div>
+<div class="showcase">
+<div class="orbit"></div>
+<div class="console">
+<div class="screen">
+<canvas width="192" height="138" aria-hidden="true"></canvas>
+<div class="hud"><span id="platform">GBA</span><span id="position">01 / 03</span></div>
+<div id="game" aria-live="polite">Alpine Shift</div>
+<div class="badge" id="status">✓ Igual</div>
+</div>
+<div class="strip">P O C K E T <i></i></div>
+<div class="controls">
+<div class="pad"><button aria-label="Juego anterior" class="prev">◀</button><button aria-label="Juego siguiente" class="next">▶</button></div>
+<div class="ab"><button aria-label="Retroceder" class="prev">B</button><button aria-label="Avanzar" class="next">A</button></div>
+</div>
+<div class="slots"></div><div class="speaker"></div>
+</div>
+<div class="caption"><button class="prev" aria-label="Anterior">←</button><span>DEMO · CAMBIA DE JUEGO</span><button class="next" aria-label="Siguiente">→</button></div>
+</div>
+</section>
+<section class="wrap library" id="biblioteca">
+<div class="kicker">01 &nbsp; / &nbsp; BIBLIOTECA</div>
+<h2>Dos colecciones. Una vista.</h2>
+<p>Filtra por sistema, estado o datos pendientes. Si dos archivos tienen el mismo tamaño, verifica su contenido antes de darlos por iguales.</p>
+<a href="assets/library.png" class="shot" aria-label="Ampliar captura de Pocket ROMtool"><img src="assets/library.png" width="1240" height="716" loading="lazy" alt="Vista real de Pocket ROMtool con preferencias de ficha, juegos de ejemplo y Alpine Shift seleccionado."></a>
+<div class="features">
+<article><b>01</b><h3>Elige la dirección</h3><p>Copia en cualquiera de los dos sentidos. Revisa el plan antes de confirmar. Los conflictos quedan bloqueados.</p></article>
+<article><b>02</b><h3>Completa las fichas</h3><p>Elige tu portada, genera miniaturas y guarda sinopsis y notas. Busca en Libretro o usa tu cuenta de IGDB.</p></article>
+<article><b>03</b><h3>Personaliza el menú</h3><p>Explora recursos, previsualiza imágenes de carga y añade temas locales. Recupera los archivos editados desde el PC.</p></article>
+</div>
+</section>
+<section id="instalar" class="install"><div class="wrap split">
+<div><div class="kicker">02 &nbsp; / &nbsp; INSTALACIÓN</div><h2>Empieza con<br>la demo.</h2>
+<p>14 juegos ficticios y un conflicto para practicar. La demo usa carpetas temporales. Tu tarjeta puede quedarse en la consola.</p>
+<p>Necesitas Git, <a href="https://docs.astral.sh/uv/">uv</a> y un escritorio Linux. <a href="https://github.com/tidus747/pocket-romtool#inicio-rápido">Ver guía completa →</a></p></div>
+<div class="terminal"><div><span>● ● ● &nbsp; &nbsp; bash</span><button id="copy">Copiar</button></div>
+<pre><code id="commands">git clone https://github.com/tidus747/pocket-romtool.git
+cd pocket-romtool
+uv run pocket-romtool --demo</code></pre>
+<small>Para abrir tu biblioteca, quita <strong>--demo</strong>.</small></div>
+</div></section>
+<section id="colabora" class="wrap split community">
+<div><div class="kicker">03 &nbsp; / &nbsp; COMUNIDAD</div><h2>¿Qué consola<br>tienes tú?</h2></div>
+<div><p>Empezamos con la R36 Plus. Las transferencias están probadas en Linux con OpenSSH local. Nos falta confirmar cada firmware en hardware real.</p>
+<p>Comparte las rutas de tu modelo, prueba una tarjeta de repuesto o aporta un nuevo método de sincronización.</p>
+<div class="actions"><a class="cta" href="https://github.com/tidus747/pocket-romtool/issues/new?template=device.md">Aportar un modelo →</a><a href="https://github.com/tidus747/pocket-romtool/blob/main/CONTRIBUTING.md">Contribuir</a></div>
+</div></section>
+</main>
+<footer><div class="wrap"><a href="#inicio" class="brand"><img alt="" src="assets/mark.svg" width="26" height="26">Pocket <em>ROMtool</em></a><a href="https://github.com/tidus747/pocket-romtool/blob/main/LICENSE">GPLv3</a><a href="https://github.com/tidus747/pocket-romtool/blob/main/ROADMAP.md">Hoja de ruta →</a></div></footer>
+</body></html>
