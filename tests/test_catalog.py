@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import unittest
 from pathlib import Path
@@ -169,3 +170,14 @@ class Library(unittest.TestCase):
             with self.assertRaises(OSError):
                 self.x.put("psx/test.chd", io.BytesIO(b"test"))
         self.assertFalse(list(self.a.rglob("*.part")))
+
+    def test_comparison_export(self):
+        (self.b / "psx/Zeta.chd").write_bytes(b"test")
+        left, right = scan(self.x)[0], scan(self.y)[0]
+        states = compare(left, right, self.x, self.y)
+        rows = [left.get(p) or right[p] for p in states]
+        data = json.loads(export(rows, "json", (states, left, right)))
+        self.assertEqual([r["sync_state"] for r in data], ["pc", "device"])
+        self.assertEqual(data[0]["title"], "Único")
+        self.assertIsNone(data[0]["device_missing"])
+        self.assertIn("image", data[1]["device_missing"])

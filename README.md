@@ -4,7 +4,7 @@
 
 **Dos bibliotecas, una sola vista.** Compara las ROMs de tu PC y tu consola, completa las fichas de EmulationStation y elige qué copiar en cada sentido.
 
-[Probar la demo](#inicio-rápido) · [Conectar una R36](#conectar-una-r36) · [Terminal](#terminal) · [Contribuir](CONTRIBUTING.md) · [GPLv3](LICENSE)
+[Web interactiva](https://tidus747.github.io/pocket-romtool/) · [Probar la demo](#inicio-rápido) · [Conectar una R36](#conectar-una-r36) · [Terminal](#terminal) · [Contribuir](CONTRIBUTING.md) · [GPLv3](LICENSE)
 
 ![Pocket ROMtool en Linux con una colección de demostración y un conflicto sin resolver](docs/assets/library.png)
 
@@ -73,6 +73,7 @@ uv run romtool list ~/ROMs --system psx
 uv run romtool audit ~/ROMs
 uv run romtool export ~/ROMs --missing image --output faltan.csv
 uv run romtool export ~/ROMs --format json --output biblioteca.json
+uv run romtool export ~/ROMs --device /media/usuario/EASYROMS --verify --output comparativa.csv
 uv run romtool duplicates ~/ROMs
 uv run romtool compare ~/ROMs --device /media/usuario/EASYROMS --verify
 uv run romtool sync ~/ROMs --device /media/usuario/EASYROMS --system gba
@@ -84,7 +85,7 @@ uv run romtool backups ~/ROMs
 uv run romtool --help
 ```
 
-Sustituye las rutas por las verificadas en tu equipo. Con `--device`, solo ese extremo usa SSH. Sin él, `--host` convierte la raíz principal en remota. Añade `--password` para pedir la contraseña sin pasarla en argumentos. El listado se ordena alfabéticamente. El CSV protege frente a fórmulas, usa JSON para conservar los textos literales.
+Sustituye las rutas por las verificadas en tu equipo. Con `--device`, solo ese extremo usa SSH. Sin él, `--host` convierte la raíz principal en remota. Añade `--password` para pedir la contraseña sin pasarla en argumentos. El listado se ordena alfabéticamente. Al exportar con ambas bibliotecas se añaden `sync_state`, `pc_missing` y `device_missing`. Cada fila conserva los datos del lado preferente, PC por defecto. El CSV protege frente a fórmulas, usa JSON para conservar los textos literales.
 
 **Simulación por defecto** para `sync`, `enrich` y `restore`. Añade `--apply` tras revisar. Sin `--path`, sync selecciona todas las ROMs ausentes del ámbito, salvo las bloqueadas. Usa `--rom-only` para omitir fichas. Para completar una ficha ya presente en ambos lados indica la ruta de la ROM con `--path`. Enrich requiere `--pick N --apply` para elegir un resultado y solo escribe campos vacíos.
 

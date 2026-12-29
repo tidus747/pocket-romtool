@@ -536,11 +536,22 @@ class Window(QMainWindow):
         if not path:
             return
         try:
+            if not path.lower().endswith((".json", ".csv")):
+                path += ".json" if fmt.startswith("JSON") else ".csv"
             kind = "json" if path.lower().endswith(".json") else "csv"
             with Path(path).open(
                 "x", encoding="utf-8-sig" if kind == "csv" else "utf-8", newline=""
             ) as out:
-                out.write(export([self.preferred(p)[1] for p in self.visible], kind))
+                comparison = (
+                    (self.states, self.left, self.right)
+                    if self.device and self.pc
+                    else None
+                )
+                out.write(
+                    export(
+                        [self.preferred(p)[1] for p in self.visible], kind, comparison
+                    )
+                )
             self.bottom.setText(f"Exportados {len(self.visible)} títulos")
         except Exception as exc:
             warn(self, exc)

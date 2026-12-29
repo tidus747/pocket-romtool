@@ -6,6 +6,7 @@ import io
 import json
 import re
 import stat
+import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath as Path
@@ -13,11 +14,12 @@ from pathlib import PurePosixPath as Path
 from .storage import CHUNK, relative
 
 EXT = set(
-    "zip 7z nes unif fds sfc smc fig gb gbc gba nds n64 z64 v64 ndd chd pbp iso cso bin cue m3u md gen sms gg 32x sgd pce sg ngp ngc ngpc ws wsc lynx a26 a52 a78 atr xex cdi gdi raw rom col vec wad d64 tap tzx adf lha rvz gcm z80 dsk vb nds nds drc".split()
+    "zip 7z nes unif fds sfc smc fig gb gbc gba nds n64 z64 v64 ndd chd pbp iso cso bin cue m3u md gen sms gg 32x sgd pce sg ngp ngc ngpc ws wsc lynx a26 a52 a78 atr xex cdi gdi raw rom col vec wad d64 tap tzx adf lha rvz gcm z80 dsk vb drc".split()
 )
 SKIP = set(
-    "themes bios saves savestates screenshots videos images media manuals covers thumbnails bezels gamelists launchimages tools ports music downloaded_images lost+found system volume information".split()
+    "themes bios saves savestates screenshots videos images media manuals covers thumbnails bezels gamelists launchimages tools ports music downloaded_images lost+found".split()
 )
+SKIP.add("system volume information")
 MEDIA = ("image", "thumbnail", "marquee")
 FIELDS = (
     "name",
@@ -194,6 +196,11 @@ def bundles(store, files, errors):
             )
 
 
+def sort_key(game):
+    normalized = unicodedata.normalize("NFD", game.name.casefold())
+    return "".join(c for c in normalized if not unicodedata.combining(c)), game.path
+
+
 def scan(store, systems=None):
     rows = {}
     errors = []
@@ -260,14 +267,14 @@ def scan(store, systems=None):
                 except ValueError:
                     errors.append(f"{path}: valoración no válida")
             rows[path] = row
-    return dict(sorted(rows.items(), key=lambda item: item[1].name.casefold())), errors
+    return dict(sorted(rows.items(), key=lambda item: sort_key(item[1]))), errors
 
 
 def compare(left, right, a, b, verify=False):
     result = {}
     for path in sorted(
         left.keys() | right.keys(),
-        key=lambda p: (left.get(p) or right[p]).name.casefold(),
+        key=lambda p: sort_key(left.get(p) or right[p]),
     ):
         x, y = left.get(path), right.get(path)
         if (x and x.issue) or (y and y.issue):
@@ -288,12 +295,26 @@ def compare(left, right, a, b, verify=False):
     return result
 
 
-def export(rows, fmt):
-    records = [r.record() for r in rows]
+def export(rows, fmt, comparison=None):
+    records = []
+    fields = list(Game("x/a", 0).record())
+    if comparison is not None:
+        states, pc, device = comparison
+        fields.extend(("sync_state", "pc_missing", "device_missing"))
+    for game in rows:
+        rec = game.record()
+        if comparison is not None:
+            p = game.path
+            rec.update(
+                sync_state=states[p],
+                pc_missing="|".join(pc[p].missing) if p in pc else None,
+                device_missing="|".join(device[p].missing) if p in device else None,
+            )
+        records.append(rec)
     if fmt == "json":
         return json.dumps(records, ensure_ascii=False, indent=2)
     out = io.StringIO()
-    writer = csv.DictWriter(out, fieldnames=Game("x/a", 0).record().keys())
+    writer = csv.DictWriter(out, fieldnames=fields)
     writer.writeheader()
     for rec in records:
         writer.writerow(

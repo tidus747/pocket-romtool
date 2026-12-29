@@ -27,6 +27,8 @@ def run(args):
                 args.key,
             )
             stack.callback(ssh.close)
+        if args.device and args.action not in ("sync", "compare", "export"):
+            raise ValueError("--device solo para compare, sync o export")
         if args.action == "probe":
             if not ssh:
                 raise ValueError("Usa --host y --user")
@@ -49,9 +51,20 @@ def run(args):
         left, issues = scan(a, args.system)
         for msg in issues:
             print(msg, file=sys.stderr)
+        comparison = None
+        inventory = left
+        if args.action == "export" and args.device:
+            b = Store(args.device, ssh)
+            stack.callback(b.close)
+            right, issues = scan(b, args.system)
+            for msg in issues:
+                print(msg, file=sys.stderr)
+            states = compare(left, right, a, b, args.verify)
+            comparison = (states, left, right)
+            inventory = {p: left.get(p) or right[p] for p in states}
         rows = [
             r
-            for r in left.values()
+            for r in inventory.values()
             if (not args.missing or args.missing in r.missing)
             and (not args.search or args.search.casefold() in r.name.casefold())
             and (not args.favorites or r.data.get("favorite") == "true")
@@ -70,7 +83,7 @@ def run(args):
             for r in rows:
                 print(r.name, r.system, r.path, ",".join(r.missing), sep="\t")
         elif args.action == "export":
-            data = export(rows, args.format)
+            data = export(rows, args.format, comparison)
             if args.output:
                 with Path(args.output).open(
                     "x",
@@ -97,6 +110,8 @@ def run(args):
             if not args.path:
                 raise ValueError("Elige una ROM con --path sistema/archivo")
             row = left[args.path]
+            if row.issue:
+                raise ValueError(row.issue)
             options = lookup(row, args.provider)
             for i, (name, values, url) in enumerate(options, 1):
                 print(i, name, values, url)
