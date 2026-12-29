@@ -80,8 +80,8 @@ QPushButton#primary:disabled {background:#25313a;color:#9daab9;}
 QPushButton#nav {text-align:left;background:transparent;border:none;padding:6px;color:#c5cfdd;}
 QPushButton#nav:checked {background:#304732;color:#c7ff90;font-weight:bold;}
 QPushButton#nav:hover {background:#273543;}
-QTableWidget {border:0;outline:0;selection-background-color:#253b33;selection-color:white;alternate-background-color:#141a21;}
-QTableWidget::item {border-bottom:1px solid #202934;padding:3px;}
+QTableView {border:0;outline:0;selection-background-color:#253b33;selection-color:white;alternate-background-color:#141a21;}
+QTableView::item {border-bottom:1px solid #202934;padding:3px;}
 QHeaderView::section {background:#101419;border:none;border-bottom:1px solid #334052;color:#95a5b9;padding:7px 2px;font-size:11px;font-weight:bold;}
 QScrollBar:vertical {background:#151b23;width:9px;}
 QScrollBar::handle:vertical {background:#425367;min-height:20px;border-radius:4px;}
@@ -237,13 +237,21 @@ class Dialog(QDialog):
 class Activity(Dialog):
     """Show the current read even when the underlying dialog is modal."""
 
-    def __init__(self, parent, title, job, cancellable):
+    def __init__(self, parent, title, job, cancellable, inline=None):
         super().__init__(parent, title)
         self.job = job
         self.cancelled = False
-        self.setWindowFlag(Qt.WindowCloseButtonHint, False)
-        self.setWindowModality(Qt.WindowModal)
-        self.setFixedWidth(510)
+        if inline is None:
+            self.setWindowFlag(Qt.WindowCloseButtonHint, False)
+            self.setWindowModality(Qt.WindowModal)
+            self.setFixedWidth(510)
+        else:
+            self.setWindowFlags(Qt.Widget)
+            self.layout_.setContentsMargins(40, 25, 40, 25)
+            self.layout_.insertStretch(0)
+            inline.addWidget(self)
+            inline.setCurrentWidget(self)
+            self.finished.connect(lambda: inline.setCurrentIndex(0))
         self.detail = label(tr("Esperando respuesta…"))
         self.detail.setWordWrap(True)
         self.detail.setMinimumHeight(52)
@@ -259,6 +267,8 @@ class Activity(Dialog):
         self.stop = button(tr("Cancelar lectura"), self.cancel)
         self.stop.setVisible(cancellable)
         self.layout_.addWidget(row(self.clock, None, self.stop))
+        if inline is not None:
+            self.layout_.addStretch()
         self.start = self.last = monotonic()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
@@ -267,12 +277,12 @@ class Activity(Dialog):
         job.step.connect(self.update_detail)
 
     def update_detail(self, message):
-        if not self.job.isInterruptionRequested():
+        if not self.cancelled:
             self.last = monotonic()
             fm = self.detail.fontMetrics()
             self.detail.setText(
                 "\n".join(
-                    fm.elidedText(line, Qt.ElideMiddle, 460)
+                    fm.elidedText(line, Qt.ElideMiddle, max(400, self.width() - 100))
                     for line in message.splitlines()[:3]
                 )
             )

@@ -7,7 +7,7 @@ import json
 import os
 import stat
 import uuid
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path, PurePosixPath
 
 from .i18n import tr
@@ -172,16 +172,46 @@ class Store:
         return self.root + "/" + relative(rel)
 
     def entries(self, folder=""):
+        for name, mode, size, _ in self.entry_stats(folder):
+            yield name, mode, size
+
+    def entry_stats(self, folder="", reader=None):
+        """Keep modification times returned by READDIR. No per-save round trip."""
         p = self.path(folder) if folder else self.root
         if self.sftp:
-            for a in self.sftp.listdir_attr(p):
+            entries = (
+                reader.listdir_iter(p, read_aheads=4)
+                if reader
+                else self.sftp.listdir_attr(p)
+            )
+            for a in entries:
                 if "/" not in a.filename:
-                    yield a.filename, a.st_mode, a.st_size
+                    yield a.filename, a.st_mode, a.st_size, a.st_mtime
         else:
             with os.scandir(p) as it:
                 for a in it:
                     s = a.stat(follow_symlinks=False)
-                    yield a.name, s.st_mode, s.st_size
+                    yield a.name, s.st_mode, s.st_size, s.st_mtime
+
+    @contextmanager
+    def scan_reader(self):
+        """Keep pending READDIR replies off the main channel on cancellation."""
+        reader = None
+        if self.sftp:
+            import paramiko
+
+            try:
+                reader = self.sftp.get_channel().get_transport().open_sftp_client()
+            except paramiko.ChannelException:
+                # Limited SSH servers may only allow the existing channel.
+                pass
+        try:
+            if reader is not None:
+                reader.get_channel().settimeout(45)
+            yield reader
+        finally:
+            if reader is not None:
+                reader.close()
 
     def open(self, rel, mode="rb"):
         path = self.path(rel)

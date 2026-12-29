@@ -3,7 +3,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QAbstractListModel, QAbstractTableModel, QModelIndex, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -11,25 +11,108 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QInputDialog,
     QPlainTextEdit,
-    QTableWidget,
-    QTableWidgetItem,
+    QStackedLayout,
+    QTableView,
 )
 
 from . import saves, toolings
 from .catalog import image_bytes
 from .i18n import tr
 from .storage import Store
-from .ui import Dialog, ask, button, image, label, line, row, warn
+from .ui import Dialog, ask, box, button, image, label, line, row, warn
+
+
+class SlotRows(QAbstractTableModel):
+    """Format only rows Qt needs to paint, even with thousands of saves."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.items = []
+        self.titles = [tr("Archivo"), tr("Tipo"), "KiB", tr("Modificado")]
+
+    def replace(self, items):
+        self.beginResetModel()
+        self.items = items
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.items)
+
+    def columnCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.titles)
+
+    def headerData(self, section, orientation, role):
+        if role == Qt.DisplayRole and orientation == Qt.Horizontal:
+            return self.titles[section]
+
+    def data(self, index, role):
+        if not index.isValid():
+            return None
+        item = self.items[index.row()]
+        if role == Qt.ToolTipRole:
+            return item.path
+        if role != Qt.DisplayRole:
+            return None
+        if index.column() == 0:
+            return item.path
+        if index.column() == 1:
+            return item.kind
+        if index.column() == 2:
+            return f"{item.size / 1024:.1f}"
+        if item.modified:
+            try:
+                return datetime.fromtimestamp(item.modified).strftime("%Y-%m-%d %H:%M")
+            except (ValueError, OverflowError, OSError):
+                pass
+        return "—"
+
+
+class VersionRows(QAbstractListModel):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.items = []
+
+    def replace(self, items):
+        self.beginResetModel()
+        self.items = items
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else max(1, len(self.items))
+
+    def data(self, index, role):
+        if not index.isValid():
+            return None
+        if not self.items:
+            return (
+                tr("Sin copias para esta selección") if role == Qt.DisplayRole else None
+            )
+        key, info = self.items[index.row()]
+        if role == Qt.UserRole:
+            return key
+        if role == Qt.DisplayRole:
+            return (
+                info["created"][:19].replace("T", " ")
+                + "   ·   "
+                + info["path"]
+                + "   ·   "
+                + info["files"][info["path"]][:8]
+            )
 
 
 class Saves(Dialog):
     def __init__(self, parent, stores, game=""):
         super().__init__(parent, tr("Partidas y slots"))
+        self.pages = QStackedLayout()
+        self.layout_.addLayout(self.pages, 1)
+        self.body, self.layout_ = box(space=12)
+        self.pages.addWidget(self.body)
         self.stores = stores
         self.extra = []
         self.entries = []
         self.versions = {}
         self.resize(965, 570)
+        self.reload = button(tr("Actualizar"), self.load)
         self.source = QComboBox()
         self.source.addItems(list(stores))
         self.search = line("", tr("Buscar por juego, ruta o slot"))
@@ -41,15 +124,15 @@ class Saves(Dialog):
                 self.source,
                 self.search,
                 self.filter,
+                self.reload,
                 button(tr("Otra carpeta"), self.other),
             )
         )
         self.summary = label("", "sub")
         self.layout_.addWidget(self.summary)
-        self.grid = g = QTableWidget(0, 4)
-        g.setHorizontalHeaderLabels(
-            [tr("Archivo"), tr("Tipo"), "KiB", tr("Modificado")]
-        )
+        self.grid = g = QTableView()
+        self.rows = SlotRows(g)
+        g.setModel(self.rows)
         g.setSelectionBehavior(QAbstractItemView.SelectRows)
         g.setEditTriggers(QAbstractItemView.NoEditTriggers)
         g.setAlternatingRowColors(True)
@@ -71,6 +154,8 @@ class Saves(Dialog):
             )
         )
         self.history = QComboBox()
+        self.version_rows = VersionRows(self.history)
+        self.history.setModel(self.version_rows)
         self.history.setMinimumWidth(420)
         self.history.setSizeAdjustPolicy(
             QComboBox.AdjustToMinimumContentsLengthWithIcon
@@ -93,15 +178,21 @@ class Saves(Dialog):
         self.end(tr("Cerrar"))
         self.source.currentIndexChanged.connect(self.load)
         self.search.textChanged.connect(self.render)
-        self.grid.itemSelectionChanged.connect(self.selection)
+        self.grid.selectionModel().selectionChanged.connect(self.selection)
         self.finished.connect(self.cleanup)
 
     def cleanup(self, *_):
         for st in self.extra:
             st.close()
 
+    def accept(self):
+        if not self.parent().busy:
+            super().accept()
+
     def reject(self):
-        if self.isEnabled():
+        if self.pages.currentIndex() > 0:
+            self.pages.currentWidget().reject()
+        elif not self.parent().busy:
             super().reject()
 
     def other(self):
@@ -130,7 +221,9 @@ class Saves(Dialog):
             self.source.addItem(key)
             self.source.setCurrentIndex(self.source.count() - 1)
 
-        parent.work(tr("Abriendo"), lambda _: Store(path, ssh), add, self)
+        parent.work(
+            tr("Abriendo"), lambda _: Store(path, ssh), add, self, activity=True
+        )
 
     def reset(self):
         self.game = ""
@@ -144,16 +237,34 @@ class Saves(Dialog):
         self.render()
         st = self.current
 
+        source = self.source.currentText()
+        self.summary.setText(
+            tr("Lectura incompleta. Pulsa Actualizar para reintentar.")
+        )
+
+        def read(step):
+            step(tr("Preparando lectura…") + "\n" + st.root)
+            entries = saves.discover(st, library, step)
+            versions = saves.history(st, step)
+            step(
+                tr("{} partidas · {} copias locales").format(
+                    len(entries), len(versions)
+                )
+            )
+            return entries, versions
+
         def done(result):
             self.entries, self.versions = result
             self.render()
 
         self.parent().work(
-            tr("Buscando partidas"),
-            lambda step: (saves.discover(st, library, step), saves.history(st)),
+            tr("Buscando partidas")
+            + " · "
+            + self.fontMetrics().elidedText(source, Qt.ElideMiddle, 450),
+            read,
             done,
-            self,
-            activity=True,
+            self.body,
+            inline=self.pages,
             cancellable=True,
         )
 
@@ -173,23 +284,7 @@ class Saves(Dialog):
             + self.current.root
             + ("   ·   " + self.game if self.game else "")
         )
-        self.grid.blockSignals(True)
-        self.grid.clearContents()
-        self.grid.setRowCount(len(self.visible))
-        for i, s in enumerate(self.visible):
-            for j, text in enumerate(
-                (
-                    s.path,
-                    s.kind,
-                    f"{s.size / 1024:.1f}",
-                    datetime.fromtimestamp(s.modified).strftime("%Y-%m-%d %H:%M"),
-                )
-            ):
-                cell = QTableWidgetItem(text)
-                cell.setToolTip(s.path)
-                self.grid.setItem(i, j, cell)
-        self.grid.clearSelection()
-        self.grid.blockSignals(False)
+        self.rows.replace(self.visible)
         self.selection()
 
     def selected(self):
@@ -197,7 +292,7 @@ class Saves(Dialog):
             self.visible[x.row()] for x in self.grid.selectionModel().selectedRows()
         ]
 
-    def selection(self):
+    def selection(self, *_):
         self.art.setText(tr("Selecciona un slot"))
         selected = self.selected()
         if selected:
@@ -210,10 +305,11 @@ class Saves(Dialog):
                     else tr("Sin captura")
                 )
             )
-        self.history.clear()
+        selected_paths = {s.path for s in selected}
+        items = []
         q = self.search.text().casefold()
         for key, info in self.versions.items():
-            if selected and info["path"] not in {s.path for s in selected}:
+            if selected_paths and info["path"] not in selected_paths:
                 continue
             if self.game and self.game != info["game"]:
                 continue
@@ -224,16 +320,9 @@ class Saves(Dialog):
                 ).casefold()
             ):
                 continue
-            self.history.addItem(
-                info["created"][:19].replace("T", " ")
-                + "   ·   "
-                + info["path"]
-                + "   ·   "
-                + info["files"][info["path"]][:8],
-                key,
-            )
-        if not self.history.count():
-            self.history.addItem(tr("Sin copias para esta selección"))
+            items.append((key, info))
+        self.version_rows.replace(items)
+        self.history.setCurrentIndex(0)
 
     def preview(self):
         selected = self.selected()
@@ -244,6 +333,7 @@ class Saves(Dialog):
             lambda _: image_bytes(self.current.read(selected[0].preview), 320),
             lambda data: image(self.art, data, 186, 170),
             self,
+            activity=True,
         )
 
     def backup(self, all_visible):
@@ -262,11 +352,18 @@ class Saves(Dialog):
             return
 
         def run(step):
-            for item in items:
-                step(item.path)
+            for i, item in enumerate(items, 1):
+                step(f"{i}/{len(items)} · {item.path}")
                 saves.snapshot(self.current, item)
 
-        self.parent().work(tr("Copiando"), run, lambda _: self.load(), self)
+            return saves.history(self.current, step)
+
+        def done(versions):
+            self.versions = versions
+            self.selection()
+            self.summary.setText(tr("{} copias verificadas").format(len(items)))
+
+        self.parent().work(tr("Copiando"), run, done, self, activity=True)
 
     def restore(self):
         key = self.history.currentData()
@@ -291,6 +388,7 @@ class Saves(Dialog):
                 lambda _: saves.restore(self.current, key),
                 lambda _: self.load(),
                 self,
+                activity=True,
             )
 
     def export(self):
@@ -310,7 +408,11 @@ class Saves(Dialog):
                     out.put(key + "/" + path, f, expected_digest=digest)
 
         self.parent().work(
-            tr("Exportar copia"), run, lambda _: warn(self, dest + "/" + key), self
+            tr("Exportar copia"),
+            run,
+            lambda _: warn(self, dest + "/" + key),
+            self,
+            activity=True,
         )
 
 
@@ -341,8 +443,9 @@ def open_saves(window, selected=False):
     dlg = Saves(window, stores, game)
     from PySide6.QtCore import QTimer
 
-    QTimer.singleShot(0, dlg.load)
+    QTimer.singleShot(0, lambda: dlg.isVisible() and dlg.load())
     dlg.exec()
+    dlg.deleteLater()
 
 
 def scripts(window):

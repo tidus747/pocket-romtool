@@ -1,4 +1,4 @@
-# Pocket ROMtool 0.2.1
+# Pocket ROMtool 0.2.2
 
 [Español](README.md) · [Website](https://tidus747.github.io/pocket-romtool/en.html) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
 
@@ -10,26 +10,26 @@ Compare a Linux PC library with an EmulationStation handheld over SSH/SFTP or mo
 
 ### Debian 13
 
-[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.1/pocket-romtool_0.2.1-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.1/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.1)
+[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/pocket-romtool_0.2.2-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.2)
 
 Save both files to the same folder on your PC. From that folder run the check first. Continue only if it reports OK for the .deb.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.1-1_all.deb
+sudo apt install ./pocket-romtool_0.2.2-1_all.deb
 pocket-romtool --lang en --demo
 ```
 
-Upgrading from 0.2.0? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.0) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.0-1_all.deb`. It only recognizes one root.
+Upgrading from 0.2.1? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.1) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.1-1_all.deb`.
 
 APT installs the system dependencies. Open **Pocket ROMtool** from the Games menu or run `pocket-romtool` as a regular user. The desktop entry includes a demo action. For optional audio preview install `ffmpeg`. Remove with `sudo apt remove pocket-romtool`. User settings and backups stay in your home directory.
 
 ### Other Linux desktops
 
-Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.1/pocket_romtool-0.2.1-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
+Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/pocket_romtool-0.2.2-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.1-py3-none-any.whl pocket-romtool --lang en --demo
+uvx --from ./pocket_romtool-0.2.2-py3-none-any.whl pocket-romtool --lang en --demo
 ```
 
 [Build packages](packaging/README.md)
@@ -67,6 +67,8 @@ The activity window shows the current path, system, ROM count and elapsed time. 
 **C** cover, **T** thumbnail, **S** summary, **R** rating. The preferred source selector controls the displayed and exported details. Choosing a cover generates a thumbnail. Enter ratings out of ten. They are stored from 0 to 1. Manual edits can replace existing fields. Blank values are ignored. Libretro uses the system and filename stem. IGDB uses the platform and normalized title and requires your own `IGDB_CLIENT_ID` and `IGDB_TOKEN`. Review the edition before saving. No ROM contents are sent to providers. Review their terms and attribution requirements.
 
 ## Saves and slots
+
+The panel shows the source, path, elapsed time and running counts of folders, files and saves. These counts include the entire root even when filtering by game. Local backup history is read separately. After five seconds without updates, the panel shows the wait time. **Cancel scan** discards partial results at the next checkpoint. An ongoing network read may take time to return. Click **Refresh** to retry in place. Verified backups update the local history without rescanning the card.
 
 ![Save slots and recovery](docs/assets/saves-en.png)
 

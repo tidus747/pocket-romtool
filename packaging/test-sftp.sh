@@ -51,6 +51,36 @@ with login() as ssh:
     cards=open_cards(config,ssh)
     _,views=read_libraries(None,cards,False,print)
     assert views[0].states=={"psx/Game.chd":"device","gb/Other.gb":"device"}
+    # Stop in the middle of a large READDIR, then reuse the original SFTP
+    # channel for the retry and confirm we don't need a stat call per save.
+    from pocket import saves
+    from unittest.mock import patch
+
+    root = home / "card2" / "gb"
+    for n in range(1100):
+        (root / f"Sample {n}.state3").write_bytes(b"test")
+    (root / "Sample 0.state3.png").write_bytes(b"preview")
+
+    class StopRead(Exception):
+        pass
+
+    def stop(message):
+        if " 32 partidas" in message or " 32 saves" in message:
+            raise StopRead
+
+    try:
+        saves.discover(cards[1], progress=stop)
+    except StopRead:
+        pass
+    else:
+        raise AssertionError("Missing in-folder progress")
+
+    with patch.object(cards[1],"stat",wraps=cards[1].stat) as calls:
+        results = saves.discover(cards[1])
+        assert len(results)==1100 and results[0].modified and results[0].preview
+        assert calls.call_count < 10, calls.call_count
+        print("SFTP cancel/retry OK, 1100 slots,",calls.call_count,"stat calls")
+    assert cards[1].read("gb/Sample 0.state3")==b"test"
     for c in cards:
         c.close()
 original=trust.pins().read_bytes()

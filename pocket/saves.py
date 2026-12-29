@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import PurePosixPath as Path
 
 from . import storage
+from .i18n import tr
 from .storage import Store, relative
 
 SAVE = re.compile(
@@ -56,56 +57,91 @@ def discover(store, games=None, progress=None):
     """Match exact content paths first, then unique basenames. Never merge disks."""
     exact = defaultdict(set)
     names = defaultdict(set)
-    for game in (games or {}).values():
+    games = games or {}
+    folders = files = found = 0
+
+    def report(folder):
+        if progress:
+            progress(
+                tr("{} carpetas · {} archivos · {} partidas").format(
+                    folders, files, found
+                )
+                + "\n"
+                + store.root
+                + "/"
+                + folder
+            )
+
+    for number, game in enumerate(games.values()):
+        if progress and number % 250 == 0:
+            progress(tr("Relacionando juegos · {} de {}").format(number, len(games)))
         for path in game.parts:
             for candidate in (Path(path), Path(path).with_suffix("")):
                 exact[str(candidate).casefold()].add(game.path)
                 names[candidate.name.casefold()].add(game.path)
 
     def visit(folder, depth):
+        nonlocal folders, files, found
         if depth > 40:
             raise ValueError("Too many subdirectories")
-        if progress:
-            progress(store.root + "/" + folder)
-        listing = list(store.entries(folder))
-        regular = {n for n, m, _ in listing if stat.S_ISREG(m)}
-        for name, mode, size in listing:
+        folders += 1
+        report(folder)
+        regular = set()
+        pending = []
+        children = []
+        # Exhaust the directory before recursion. A screenshot may be listed
+        # after its state, and the SFTP iterator owns the channel until EOF.
+        for name, mode, size, modified in store.entry_stats(folder, reader):
+            if stat.S_ISREG(mode):
+                regular.add(name)
+                files += 1
+                if files % 64 == 0:
+                    report(folder)
             if name.startswith(".") or name.casefold() in IGNORE:
                 continue
             path = relative(folder + "/" + name if folder else name)
             if stat.S_ISDIR(mode):
-                yield from visit(path, depth + 1)
+                children.append(path)
             elif stat.S_ISREG(mode) and (match := SAVE.fullmatch(name)):
                 stem, ext = match.groups()
                 matches = exact.get(
                     str(Path(path).with_suffix("")).casefold()
                 ) or names.get(stem.casefold(), set())
                 game = next(iter(matches)) if len(matches) == 1 else ""
-                preview = (
-                    path + ".png"
-                    if name + ".png" in regular and ext.lower().startswith("state")
-                    else ""
-                )
-                yield Save(
-                    path,
-                    kind(ext),
-                    size,
-                    game,
-                    preview,
-                    int(store.stat(path).st_mtime or 0),
-                )
+                pending.append((path, kind(ext), size, game, int(modified or 0)))
+                found += 1
+                if found % 32 == 0:
+                    report(folder)
+        for path, slot, size, game, modified in pending:
+            preview = path + ".png" if Path(path).name + ".png" in regular else ""
+            yield Save(path, slot, size, game, preview, modified)
+        for child in children:
+            yield from visit(child, depth + 1)
 
-    return sorted(visit("", 0), key=lambda s: s.path.casefold())
+    with store.scan_reader() as reader:
+        report("")
+        entries = list(visit("", 0))
+    report("")
+    return sorted(entries, key=lambda s: s.path.casefold())
 
 
 def vault(store):
     return storage.STATE / "saves" / hashlib.sha256(store.identity.encode()).hexdigest()
 
 
-def history(store):
+def history(store, progress=None):
     folder = vault(store)
     items = {}
-    for entry in sorted(folder.glob("*/snapshot.json"), reverse=True):
+    if progress:
+        progress(tr("Leyendo historial local…") + "\n" + str(folder))
+    manifests = []
+    for entry in folder.glob("*/snapshot.json"):
+        manifests.append(entry)
+        if progress and len(manifests) % 100 == 0:
+            progress(tr("Localizando copias · {}").format(len(manifests)))
+    for i, entry in enumerate(sorted(manifests, reverse=True)):
+        if progress and i % 10 == 0:
+            progress(tr("Leyendo copias · {} de {}").format(i, len(manifests)))
         if entry.parent.is_symlink() or entry.is_symlink():
             continue
         info = json.loads(entry.read_text(encoding="utf-8"))

@@ -10,7 +10,7 @@
 
 </div>
 
-**0.2.1 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
+**0.2.2 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
 
 **English** · A local-first EmulationStation manager for Linux. Compare a PC library with a mounted card or an SSH/SFTP handheld, preview additive transfers, verify files and curate artwork. Try `uv run pocket-romtool --demo`. See the [English instructions](README.en.md). Device reports and translations are welcome. [Contributor guide](CONTRIBUTING.md).
 
@@ -18,26 +18,26 @@
 
 ### Debian 13
 
-[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.1/pocket-romtool_0.2.1-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.1/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.1)
+[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/pocket-romtool_0.2.2-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.2)
 
 Guarda ambos archivos en una misma carpeta del PC. Desde esa carpeta ejecuta primero la comprobación. Continúa solo si indica que el .deb es correcto.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.1-1_all.deb
+sudo apt install ./pocket-romtool_0.2.2-1_all.deb
 pocket-romtool --demo
 ```
 
-Si tienes la 0.2.0, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.0) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.0-1_all.deb`. La versión previa solo entiende una raíz.
+Si tienes la 0.2.1, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.1) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.1-1_all.deb`.
 
 APT instala las dependencias del sistema. Abre **Pocket ROMtool** desde el menú de juegos o ejecuta `pocket-romtool` como usuario normal. El lanzador incluye una acción para la demo. Para escuchar audio en el PC puedes instalar `ffmpeg`. Con `sudo apt remove pocket-romtool` se desinstala la aplicación y se conservan los perfiles y copias de usuario.
 
 ### Otros escritorios Linux
 
-Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.1/pocket_romtool-0.2.1-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
+Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/pocket_romtool-0.2.2-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.1-py3-none-any.whl pocket-romtool --demo
+uvx --from ./pocket_romtool-0.2.2-py3-none-any.whl pocket-romtool --demo
 ```
 
 [Crear los paquetes](packaging/README.md)
@@ -93,6 +93,8 @@ Durante el análisis verás la ruta, el sistema actual, un contador de ROMs y el
 * Las búsquedas dependen de la cobertura de [providers.py](pocket/providers.py). No se redistribuyen ROMs comerciales ni arte de terceros en este proyecto.
 
 ## Partidas y slots
+
+El panel muestra el origen, la ruta, el tiempo transcurrido y cuántas carpetas, archivos y partidas ha encontrado. El contador abarca toda la raíz, incluso al abrir un juego concreto. Después comprueba el historial de copias del PC. Tras cinco segundos sin novedades se indica cuánto tiempo lleva esperando. **Cancelar lectura** descarta los resultados parciales en el siguiente punto de control. Una operación de red en curso puede tardar en responder. Pulsa **Actualizar** para repetir la lectura sin cerrar el panel. Las copias verificadas actualizan el historial local sin volver a recorrer la tarjeta.
 
 Abre **Partidas del juego** en una ficha o **Partidas y slots** para explorar toda la colección. Selecciona PC o R36. El filtro por juego usa la ruta exacta o un nombre de archivo sin extensión que sea único. Si dos juegos comparten nombre y la asociación es ambigua, pulsa **Ver todos**. No se asignará una partida al azar.
 

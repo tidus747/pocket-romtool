@@ -12,7 +12,7 @@ if test -f /previous.deb; then
     apt-get install -y --no-install-recommends /previous.deb
     profile=/home/tester/.config/pocket-romtool/profiles.json
     install -d -o tester -g tester /home/tester/.config/pocket-romtool
-    printf '%s\n' '{"last":{"root":"/roms","kind":0}}' > "$profile"
+    printf '%s\n' '{"last":{"root":"/roms","root2":"/roms2","kind":0}}' > "$profile"
     chown tester:tester "$profile"
     cp "$profile" /tmp/original.json
 fi

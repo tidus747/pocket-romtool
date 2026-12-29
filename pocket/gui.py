@@ -97,7 +97,7 @@ class Window(QMainWindow):
         switch = button("EN" if i18n.LANG == "es" else "ES", self.language)
         switch.setFixedWidth(44)
         s.addWidget(row(label("▣  Pocket", "brand"), None, switch))
-        s.addWidget(label(" R O M T O O L    /   0.2.1", "caps"))
+        s.addWidget(label(" R O M T O O L    /   0.2.2", "caps"))
         s.addSpacing(2)
         self.open_button = button(tr("＋  Abrir carpeta PC"), self.open_pc)
         s.addWidget(self.open_button)
@@ -256,7 +256,17 @@ class Window(QMainWindow):
         self.deleteLater()
         w.refresh(bool(w.temp))
 
-    def work(self, title, fn, done, owner=None, *, activity=False, cancellable=False):
+    def work(
+        self,
+        title,
+        fn,
+        done,
+        owner=None,
+        *,
+        activity=False,
+        cancellable=False,
+        inline=None,
+    ):
         if self.busy:
             return
         self.busy = True
@@ -266,7 +276,11 @@ class Window(QMainWindow):
         self.bottom.setText(title + "…")
         job = Job(fn, self)
         self.job = job
-        dialog = Activity(owner.window(), title, job, cancellable) if activity else None
+        dialog = (
+            Activity(owner.window(), title, job, cancellable, inline)
+            if activity or inline is not None
+            else None
+        )
         if dialog:
             dialog.setEnabled(True)
             dialog.show()
@@ -317,6 +331,7 @@ class Window(QMainWindow):
                         owner,
                         activity=activity,
                         cancellable=cancellable,
+                        inline=inline,
                     )
                 return
             if dialog and dialog.cancelled:

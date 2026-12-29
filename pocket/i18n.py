@@ -26,6 +26,15 @@ def tr(message):
 
 
 ENGLISH = {
+    "Preparando lectura…": "Preparing to scan…",
+    "Lectura incompleta. Pulsa Actualizar para reintentar.": "Scan incomplete. Click Refresh to try again.",
+    "Relacionando juegos · {} de {}": "Matching games · {} of {}",
+    "{} carpetas · {} archivos · {} partidas": "{} folders · {} files · {} saves",
+    "Leyendo historial local…": "Reading local history…",
+    "Localizando copias · {}": "Finding backups · {}",
+    "Leyendo copias · {} de {}": "Reading backups · {} of {}",
+    "{} partidas · {} copias locales": "{} saves · {} local backups",
+    "{} copias verificadas": "Verified backups · {}",
     "Escuchar en PC": "Play on PC",
     "Parar": "Stop",
     "Sustituir audio": "Replace audio",
