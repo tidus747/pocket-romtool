@@ -21,16 +21,9 @@ from PySide6.QtWidgets import (
 )
 
 from .catalog import image_bytes
+from .i18n import tr
 from .providers import download, lookup
 
-STATES = {
-    "pc": "Solo PC",
-    "device": "Solo consola",
-    "unchecked": "Por verificar",
-    "equal": "Igual",
-    "conflict": "Conflicto",
-    "blocked": "Revisar",
-}
 COLORS = {
     "pc": "#8bbaff",
     "device": "#d6a5ff",
@@ -39,12 +32,31 @@ COLORS = {
     "conflict": "#ff917d",
     "blocked": "#ffc773",
 }
-FIELDS = {
-    "image": "Portada",
-    "thumbnail": "Miniatura",
-    "rating": "Nota",
-    "desc": "Sinopsis",
-}
+STATES = {}
+FIELDS = {}
+
+
+def translate_labels():
+    STATES.update(
+        {
+            "pc": tr("Solo PC"),
+            "device": tr("Solo consola"),
+            "unchecked": tr("Por verificar"),
+            "equal": tr("Igual"),
+            "conflict": tr("Conflicto"),
+            "blocked": tr("Revisar"),
+        }
+    )
+    FIELDS.update(
+        {
+            "image": tr("Portada"),
+            "thumbnail": tr("Miniatura"),
+            "rating": tr("Nota"),
+            "desc": tr("Sinopsis"),
+        }
+    )
+
+
 STYLE = """
 * { font-family: "DejaVu Sans"; font-size: 13px; color: #e8edf6; }
 QWidget { background: #101419; }
@@ -61,7 +73,7 @@ QPushButton:hover, QComboBox:hover {background:#324255;}
 QPushButton:disabled {color:#728191;}
 QPushButton#primary {background:#b9fa79;color:#152417;font-weight:bold;border:0;padding:10px;}
 QPushButton#primary:hover {background:#d1ffa5;}
-QPushButton#nav {text-align:left;background:transparent;border:none;padding:9px;color:#c5cfdd;}
+QPushButton#nav {text-align:left;background:transparent;border:none;padding:6px;color:#c5cfdd;}
 QPushButton#nav:checked {background:#304732;color:#c7ff90;font-weight:bold;}
 QPushButton#nav:hover {background:#273543;}
 QTableWidget {border:0;outline:0;selection-background-color:#253b33;selection-color:white;alternate-background-color:#141a21;}
@@ -137,7 +149,7 @@ def image(w, blob, width=200, height=226):
             pix.scaled(width, height, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         )
     else:
-        w.setText("Sin imagen")
+        w.setText(tr("Sin imagen"))
     w.setAlignment(Qt.AlignCenter)
 
 
@@ -160,9 +172,9 @@ def warn(parent, text):
 
 def choose(field, parent, file=False):
     path = (
-        QFileDialog.getOpenFileName(parent, "Clave SSH")[0]
+        QFileDialog.getOpenFileName(parent, tr("Clave SSH"))[0]
         if file
-        else QFileDialog.getExistingDirectory(parent, "Carpeta", field.text())
+        else QFileDialog.getExistingDirectory(parent, tr("Carpeta"), field.text())
     )
     if path:
         field.setText(path)
@@ -170,11 +182,11 @@ def choose(field, parent, file=False):
 
 def user_image(parent):
     path = QFileDialog.getOpenFileName(
-        parent, "Imagen", "", "Imágenes (*.png *.jpg *.jpeg *.bmp *.webp)"
+        parent, tr("Imagen"), "", tr("Imágenes (*.png *.jpg *.jpeg *.bmp *.webp)")
     )[0]
     if path:
         if Path(path).stat().st_size > 24000000:
-            raise ValueError("Máximo 24 MB")
+            raise ValueError(tr("Máximo 24 MB"))
         return image_bytes(Path(path).read_bytes(), 4500)
 
 
@@ -187,10 +199,10 @@ class Dialog(QDialog):
         self.layout_.addWidget(label(title, "heading"))
         self.setMinimumWidth(440)
 
-    def end(self, text="Aceptar"):
+    def end(self, text=tr("Aceptar")):
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Ok).setText(text)
-        buttons.button(QDialogButtonBox.Cancel).setText("Cancelar")
+        buttons.button(QDialogButtonBox.Cancel).setText(tr("Cancelar"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         self.layout_.addWidget(buttons)
@@ -198,27 +210,27 @@ class Dialog(QDialog):
 
 class Connection(Dialog):
     def __init__(self, parent, config):
-        super().__init__(parent, "Conectar biblioteca")
+        super().__init__(parent, tr("Conectar biblioteca"))
         form = QFormLayout()
         self.layout_.addLayout(form)
         profiles = parent.config.get("profiles", {})
         self.profiles = QComboBox()
-        self.profiles.addItems(["Última conexión"] + list(profiles))
-        form.addRow("Recuperar", self.profiles)
+        self.profiles.addItems([tr("Última conexión")] + list(profiles))
+        form.addRow(tr("Recuperar"), self.profiles)
         self.kind = QComboBox()
-        self.kind.addItems(["SSH / SFTP", "SD o USB montado"])
+        self.kind.addItems(["SSH / SFTP", tr("SD o USB montado")])
         self.kind.setCurrentIndex(config.get("kind", 0))
-        form.addRow("Transporte", self.kind)
+        form.addRow(tr("Transporte"), self.kind)
         self.fields = {}
         for key, text, hint in [
-            ("profile", "Perfil", "Mi R36 Plus"),
-            ("host", "Equipo", "IP o nombre"),
-            ("port", "Puerto", "22"),
-            ("user", "Usuario", "Usuario de la consola"),
-            ("key", "Clave privada", "Opcional · agente SSH por defecto"),
-            ("password", "Contraseña", "Opcional · solo esta sesión"),
-            ("root", "Carpeta de ROMs", "Ruta absoluta de la biblioteca"),
-            ("visual", "Recursos", "Opcional · carpeta con themes o splash"),
+            ("profile", tr("Perfil"), tr("Mi R36 Plus")),
+            ("host", tr("Equipo"), tr("IP o nombre")),
+            ("port", tr("Puerto"), "22"),
+            ("user", tr("Usuario"), tr("Usuario de la consola")),
+            ("key", tr("Clave privada"), tr("Opcional · agente SSH por defecto")),
+            ("password", tr("Contraseña"), tr("Opcional · solo esta sesión")),
+            ("root", tr("Carpeta de ROMs"), tr("Ruta absoluta de la biblioteca")),
+            ("visual", tr("Recursos"), tr("Opcional · carpeta con themes o splash")),
         ]:
             field = self.fields[key] = line(
                 config.get(key, "22" if key == "port" else ""), hint
@@ -235,13 +247,15 @@ class Connection(Dialog):
                 else field,
             )
         self.note = label(
-            "Primero verifica la huella con OpenSSH. Usa Diagnóstico para localizar las carpetas sin escribir en la consola.",
+            tr(
+                "Primero verifica la huella con OpenSSH. Usa Diagnóstico para localizar las carpetas sin escribir en la consola."
+            ),
             "sub",
         )
         self.note.setWordWrap(True)
         self.layout_.addWidget(self.note)
-        self.layout_.addWidget(button("Diagnóstico SSH", self.probe))
-        self.end("Conectar")
+        self.layout_.addWidget(button(tr("Diagnóstico SSH"), self.probe))
+        self.end(tr("Conectar"))
 
         def restore(i):
             data = profiles[self.profiles.currentText()] if i else config
@@ -279,9 +293,9 @@ class Connection(Dialog):
                     )
 
             def pick(names):
-                options = ["✓ Usar esta carpeta", ".."] + names
+                options = [tr("✓ Usar esta carpeta"), ".."] + names
                 item, ok = QInputDialog.getItem(
-                    self, "Explorar por SFTP", path, options, 0, False
+                    self, tr("Explorar por SFTP"), path, options, 0, False
                 )
                 if not ok:
                     return
@@ -296,7 +310,7 @@ class Connection(Dialog):
                         )
                     )
 
-            self.parent().work("Explorando", load, pick, self)
+            self.parent().work(tr("Explorando"), load, pick, self)
 
         show(start)
 
@@ -325,16 +339,16 @@ class Connection(Dialog):
         self.config_cache = self.config()
         self.secret = self.fields["password"].text()
         self.parent().work(
-            "Diagnóstico",
+            tr("Diagnóstico"),
             read,
-            lambda txt: self.parent().report("Diagnóstico", txt),
+            lambda txt: self.parent().report(tr("Diagnóstico"), txt),
             self,
         )
 
 
 class Editor(Dialog):
     def __init__(self, parent, game, art):
-        super().__init__(parent, "Editar ficha")
+        super().__init__(parent, tr("Editar ficha"))
         self.game = game
         self.pics = {}
         self.layout_.addWidget(label(game.path, "sub"))
@@ -343,7 +357,7 @@ class Editor(Dialog):
         self.layout_.addWidget(self.art)
         self.layout_.addWidget(
             row(
-                button("Elegir portada", self.pick),
+                button(tr("Elegir portada"), self.pick),
                 button("Libretro", lambda: self.find("libretro")),
                 button("IGDB", lambda: self.find("igdb")),
             )
@@ -361,17 +375,19 @@ class Editor(Dialog):
         self.desc.setPlainText(game.data.get("desc", ""))
         self.desc.setMaximumHeight(108)
         form = QFormLayout()
-        form.addRow("Título", self.name)
-        form.addRow("Nota / 10", self.rating)
-        form.addRow("Sinopsis", self.desc)
+        form.addRow(tr("Título"), self.name)
+        form.addRow(tr("Nota / 10"), self.rating)
+        form.addRow(tr("Sinopsis"), self.desc)
         self.layout_.addLayout(form)
         self.layout_.addWidget(
             label(
-                "Una portada nueva también genera la miniatura.\nCierra EmulationStation antes de guardar en la consola.",
+                tr(
+                    "Una portada nueva también genera la miniatura.\nCierra EmulationStation antes de guardar en la consola."
+                ),
                 "sub",
             )
         )
-        self.end("Guardar con copia")
+        self.end(tr("Guardar con copia"))
 
     def pick(self):
         try:
@@ -389,10 +405,10 @@ class Editor(Dialog):
 
         def results(items):
             if not items:
-                return warn(self, "Sin resultados")
+                return warn(self, tr("Sin resultados"))
             names = [a[0] for a in items]
             selection, ok = QInputDialog.getItem(
-                self, provider, "Confirma juego y edición", names, 0, False
+                self, provider, tr("Confirma juego y edición"), names, 0, False
             )
             if not ok:
                 return
@@ -405,12 +421,12 @@ class Editor(Dialog):
                 not self.game.art.get("image")
                 or ask(
                     self,
-                    "Portada",
-                    "¿Previsualizar otra portada en lugar de la existente?",
+                    tr("Portada"),
+                    tr("¿Previsualizar otra portada en lugar de la existente?"),
                 )
             ):
                 self.parent().work(
-                    "Portada", lambda _: download(url), self.show_pic, self
+                    tr("Portada"), lambda _: download(url), self.show_pic, self
                 )
 
         self.parent().work(

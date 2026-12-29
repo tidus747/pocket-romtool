@@ -4,15 +4,15 @@
 
 **Dos bibliotecas, una sola vista.** Compara las ROMs de tu PC y tu consola, completa las fichas de EmulationStation y elige qué copiar en cada sentido.
 
-[Web interactiva](https://tidus747.github.io/pocket-romtool/) · [Probar la demo](#inicio-rápido) · [Conectar una R36](#conectar-una-r36) · [Terminal](#terminal) · [Contribuir](CONTRIBUTING.md) · [GPLv3](LICENSE)
+[English guide](README.en.md) · [Web interactiva](https://tidus747.github.io/pocket-romtool/) · [Probar la demo](#inicio-rápido) · [Conectar una R36](#conectar-una-r36) · [Terminal](#terminal) · [Contribuir](CONTRIBUTING.md) · [GPLv3](LICENSE)
 
 ![Pocket ROMtool en Linux con una colección de demostración y un conflicto sin resolver](docs/assets/library.png)
 
 </div>
 
-**0.1.0 · primera versión para Linux.** Escritorio Qt y CLI en español. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
+**0.2.0 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
 
-**English** · A local-first EmulationStation manager for Linux. Compare a PC library with a mounted card or an SSH/SFTP handheld, preview additive transfers, verify files and curate artwork. Try `uv run pocket-romtool --demo`. Device reports and translations are welcome. [Contributor guide](CONTRIBUTING.md).
+**English** · A local-first EmulationStation manager for Linux. Compare a PC library with a mounted card or an SSH/SFTP handheld, preview additive transfers, verify files and curate artwork. Try `uv run pocket-romtool --demo`. See the [English instructions](README.en.md). Device reports and translations are welcome. [Contributor guide](CONTRIBUTING.md).
 
 ## Inicio rápido
 
@@ -57,6 +57,60 @@ Para trabajar con tu colección ejecuta `uv run pocket-romtool`. También puedes
 * [Libretro Thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) intenta la portada por nombre de archivo y sistema. Puede fallar si la edición o el nombre difieren. Envía el nombre de archivo sin extensión.
 * [IGDB](https://api-docs.igdb.com/) usa `IGDB_CLIENT_ID` e `IGDB_TOKEN` de tu entorno. Usa tu propio cliente y token de aplicación vigente. Envía el título normalizado y la plataforma. Elige el resultado y revisa la portada, la nota de usuarios y la sinopsis disponible, normalmente en inglés. No guardes credenciales en el repositorio. Revisa las condiciones y atribución de cada fuente.
 * Las búsquedas dependen de la cobertura de [providers.py](pocket/providers.py). No se redistribuyen ROMs comerciales ni arte de terceros en este proyecto.
+
+## Partidas y slots
+
+Abre **Partidas del juego** en una ficha o **Partidas y slots** para explorar toda la colección. Selecciona PC o R36. El filtro por juego usa la ruta exacta o un nombre de archivo sin extensión que sea único. Si dos juegos comparten nombre y la asociación es ambigua, pulsa **Ver todos**. No se asignará una partida al azar.
+
+![Vista de partidas con el slot 3 y su captura](docs/assets/saves.png)
+
+1. Cierra el juego desde el emulador para que termine de escribir. Comprueba el origen y la ruta. **Otra carpeta** permite abrir un directorio diferente en ese extremo, por ejemplo si RetroArch separa los estados de los guardados.
+2. Elige una fila y pulsa **Ver captura** si existe un PNG asociado. Usa **Copiar selección** o **Copiar visibles**. Este último respeta el filtro. Cada archivo se vuelve a leer y se compara por SHA-256. No hay deduplicación ni purga automática. Revisa el espacio libre.
+3. En **Versiones locales** comprueba fecha UTC, nombre y huella. Selecciona una versión y pulsa **Exportar copia** para obtener los archivos sin convertir, o **Restaurar versión** para devolverlos a su ruta original en la raíz abierta. Al abrir el panel sin filas seleccionadas se muestran también copias de archivos que ya no están. Reabre el mismo origen para ver su historial.
+4. Si el destino existe, se crea una versión de recuperación antes de reemplazarlo. Para deshacer, restaura esa versión. Si faltaba, no hay una versión previa. Los archivos se publican de uno en uno. Si se interrumpe la restauración, comprueba el estado y su captura antes de volver a jugar.
+
+| Tipo | Nombres reconocidos |
+| --- | --- |
+| Progreso del juego, reloj y tarjetas | `.srm`, `.sav`, `.rtc`, `.psrm`, `.mcr`, `.mcd`, `.sra`, `.eep`, `.fla`, `.dsv` |
+| Estados | `.state` (0), `.state1`, `.state2` y demás índices, `.state.auto` |
+| Vista previa opcional | Nombre del estado seguido de `.png`, por ejemplo `Juego.state3.png` |
+
+Las extensiones identifican candidatos, sin validar internamente el formato. No se mezclan slots, no se convierten tarjetas ni se presume compatibilidad entre núcleos o builds. Mantén juntos los archivos de memoria y reloj cuando el juego use ambos. Para estados conserva la misma ROM, núcleo y versión. Las carpetas completas de emuladores independientes como PPSSPP quedan fuera de esta detección.
+
+**R36 Plus**. [plumOS](https://github.com/game-de-it/plumOS-R36Plus/blob/main/README_EN.md) documenta guardados y estados de RetroArch junto a las ROMs. La [configuración de RetroArch](https://github.com/libretro/RetroArch/blob/master/retroarch.cfg) permite otras ubicaciones. **Diagnóstico SSH** muestra los ajustes que encuentre, incluidos `savefile_directory` y `savestate_directory`. Los ajustes por juego pueden prevalecer. Confirma la ruta creando un slot de prueba y revisando su fecha.
+
+Las copias están en `$XDG_STATE_HOME/pocket-romtool/saves/` o `~/.local/state/pocket-romtool/saves/`, agrupadas por origen, con un manifiesto JSON por versión. En SD el origen se identifica por ruta de montaje. Comprueba que sea la tarjeta correcta si reutilizas el lector. En SFTP se usa la identidad del servidor, el usuario y la ruta. La sincronización de ROMs continúa separada.
+
+```bash
+uv run romtool saves ~/ROMs
+uv run romtool save-backup ~/ROMs --path 'gba/Ejemplo.state3'
+uv run romtool save-backup ~/ROMs --path 'gba/Ejemplo.state3' --apply
+uv run romtool save-history ~/ROMs
+uv run romtool save-restore ~/ROMs --id ID
+uv run romtool saves /roms --host equipo --user usuario
+```
+
+Sin `--path`, **save-backup** incluye todas las partidas de la raíz elegida. Con **save-restore**, comprueba el manifiesto y añade `--apply` para escribir. No uses la carpeta de copias como raíz de la biblioteca.
+
+## Pocket Tools
+
+La instalación se inicia desde **Pocket Tools**. Selecciona un script incluido o un `.sh` local de confianza. Revisa el texto completo y el destino antes de confirmar. Se añade solo un archivo nuevo con permiso de ejecución. La aplicación no lo lanza ni instala servicios. En tarjetas con permisos fijos, verifica las opciones de montaje. Si falla el cambio de permisos puede quedar un archivo copiado sin permiso de ejecución.
+
+* **Pocket-Status.sh** muestra el kernel, espacio y herramientas disponibles.
+* **Pocket-Network.sh** muestra la red. Con NetworkManager, `nmtui` y un terminal interactivo abre el selector de conexiones. Con ConnMan lista servicios. No guarda contraseñas ni cambia la red automáticamente. Si el lanzador no tiene terminal, usa el menú Wi-Fi nativo.
+* **Pocket-Send-Saves.sh** envía archivos compatibles dentro de la raíz de ROMs al directorio `PocketSaves/FECHA-PID/` del usuario remoto. Requiere `rsync` en ambos equipos, cliente OpenSSH en la consola y servidor SSH en el PC. Crea antes `~/PocketSaves` en el PC y configura en la consola el alias SSH `pocket-pc` con un usuario de permisos limitados, autenticación sin interacción y huella verificada. Prueba desde la consola `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes pocket-pc true`. El script no incluye credenciales ni borra archivos. Usa una carpeta nueva por ejecución y respeta archivos existentes. Este envío es independiente de los manifiestos de versiones. Abre la carpeta recibida con **Otra carpeta** para revisarla. La copia con verificación desde el PC es la opción recomendada.
+
+**Menú**. En plumOS para R36 Plus se documenta `ports/` para scripts. Elige esa carpeta si existe y el frontend la reconoce. Otra opción es **toolings** y **Exportar menú**. Indica la ruta absoluta de la biblioteca vista desde la consola, incluso si tienes la tarjeta en el PC. Obtendrás un elemento `<system>` con el nombre Pocket Tools. Es para lanzadores compatibles con [el esquema clásico de EmulationStation](https://github.com/Aloshi/EmulationStation#configuring). Solo usa scripts POSIX sh en esa opción.
+
+El fragmento no es un archivo de configuración completo. Antes de integrarlo, identifica el fichero activo y comprueba que admite sistemas de usuario. Con el frontend cerrado guarda el original e inserta el elemento dentro de `<systemList>` en una copia de usuario que preserve los demás sistemas. No sustituyas la configuración del fabricante por ese fragmento. Recarga el frontend y comprueba que los sistemas originales siguen visibles. Para revertir, vuelve a la configuración guardada y retira únicamente los scripts añadidos. Si tu firmware regenera la lista o no admite sistemas personalizados, utiliza el menú ya existente.
+
+## Música y Piensa 3D
+
+**Música del menú** explora `bgmusic/`, `music/` y archivos de audio de `themes/` en la raíz de ROMs conectada. La preescucha en el PC usa `ffplay` si está disponible. Añade MP3 u Ogg con nombres nuevos a una carpeta de música existente. Solo se reemplazan recursos de audio por otros de la misma extensión con confirmación y copia previa. También se permiten WAV existentes de temas. Para volver atrás, usa **Copias y restauración → R36**. Retira manualmente las pistas nuevas si ya no las quieres.
+
+En [algunos perfiles ArkOS](https://github.com/christianhaitian/arkos/wiki/Frequently-Asked-Questions---RG351P) se usa `bgmusic/` y **Sound Settings → Frontend Music**. Confirma el ajuste en tu versión. La reproducción y las transiciones corresponden al propio frontend. No se fuerza la reproducción con un proceso residente.
+
+**Imágenes y temas → Pack** admite la [plantilla Piensa 3D](packs/piensa3d/README.md). Carga los archivos de tu carpeta local. Revisa la previsualización y cada ruta indicada. El pack se dirige a la raíz de ROMs, aunque el editor individual de imágenes use otra carpeta de recursos. Las imágenes nuevas requieren una carpeta de lanzamiento compatible. Los originales de marca los aporta cada usuario.
 
 ## Imágenes y temas
 

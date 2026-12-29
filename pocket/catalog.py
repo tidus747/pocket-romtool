@@ -11,13 +11,14 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath as Path
 
+from .i18n import tr
 from .storage import CHUNK, relative
 
 EXT = set(
     "zip 7z nes unif fds sfc smc fig gb gbc gba nds n64 z64 v64 ndd chd pbp iso cso bin cue m3u md gen sms gg 32x sgd pce sg ngp ngc ngpc ws wsc lynx a26 a52 a78 atr xex cdi gdi raw rom col vec wad d64 tap tzx adf lha rvz gcm z80 dsk vb drc".split()
 )
 SKIP = set(
-    "themes bios saves savestates screenshots videos images media manuals covers thumbnails bezels gamelists launchimages tools ports music downloaded_images lost+found".split()
+    "themes bios saves savestates screenshots videos images media manuals covers thumbnails bezels gamelists launchimages tools toolings scripts ports bgmusic splash splashscreens music downloaded_images lost+found".split()
 )
 SKIP.add("system volume information")
 MEDIA = ("image", "thumbnail", "marquee")
@@ -82,7 +83,7 @@ def parse(raw):
     if raw is None:
         return ET.Element("gameList")
     if b"<!DOCTYPE" in raw.upper() or b"\0" in raw:
-        raise ValueError("XML no compatible")
+        raise ValueError(tr("XML no compatible"))
     doc = ET.fromstring(
         raw,
         parser=ET.XMLParser(
@@ -90,7 +91,7 @@ def parse(raw):
         ),
     )
     if doc.tag != "gameList":
-        raise ValueError("Falta gameList")
+        raise ValueError(tr("Falta gameList"))
     return doc
 
 
@@ -99,7 +100,7 @@ def index(doc):
     for node in doc.findall("game"):
         path = relative((node.findtext("path") or "").strip())
         if path in games:
-            raise ValueError("Ruta duplicada en XML: " + path)
+            raise ValueError(tr("Ruta duplicada en XML: ") + path)
         games[path] = node
     return games
 
@@ -165,7 +166,7 @@ def bundles(store, files, errors):
                 ]
             parts = [str(Path(path).parent / relative(r)) for r in refs]
             if not parts or any(p not in files for p in parts):
-                raise ValueError("Pistas ausentes o no admitidas")
+                raise ValueError(tr("Pistas ausentes o no admitidas"))
             edges[path] = parts
         except (OSError, ValueError, TypeError, IndexError) as e:
             errors.append(f"{path}: {e}")
@@ -185,7 +186,7 @@ def bundles(store, files, errors):
         try:
             complete[path] = collect(path, set())
         except ValueError:
-            errors.append(f"{path}: conjunto incompleto")
+            errors.append(tr("{}: conjunto incompleto").format(path))
     children = {p for k, v in complete.items() for p in v if p != k}
     for path, size in files.items():
         if path not in children:
@@ -226,7 +227,7 @@ def scan(store, systems=None):
             nodes = {}
         for name in nodes:
             if system + "/" + name not in files:
-                errors.append(f"{system}/{name}: sin ROM compatible")
+                errors.append(tr("{}/{}: sin ROM compatible").format(system, name))
         listings = {}
         for path, parts, bad in bundles(store, files, errors):
             node = nodes.get(path.split("/", 1)[1])
@@ -241,7 +242,7 @@ def scan(store, systems=None):
                 data,
                 {},
                 parts,
-                "Conjunto incompleto" if bad else broken,
+                tr("Conjunto incompleto") if bad else broken,
             )
             for k in MEDIA:
                 if not data.get(k):
@@ -259,13 +260,15 @@ def scan(store, systems=None):
                         raise ValueError
                     row.art[k] = rel
                 except (ValueError, OSError):
-                    errors.append(f"{path}: {k} sin resolver ({data[k]})")
+                    errors.append(
+                        tr("{}: {} sin resolver ({})").format(path, k, data[k])
+                    )
             if data.get("rating"):
                 try:
                     if not 0 <= float(data["rating"]) <= 1:
                         raise ValueError
                 except ValueError:
-                    errors.append(f"{path}: valoración no válida")
+                    errors.append(tr("{}: valoración no válida").format(path))
             rows[path] = row
     return dict(sorted(rows.items(), key=lambda item: sort_key(item[1]))), errors
 
@@ -338,7 +341,7 @@ def image_bytes(raw, width=900, fmt="PNG", target=None):
             "WEBP",
             "BMP",
         ):
-            raise ValueError("Usa una imagen PNG, JPG, WebP o BMP de hasta 20 MP")
+            raise ValueError(tr("Usa una imagen PNG, JPG, WebP o BMP de hasta 20 MP"))
         im = ImageOps.exif_transpose(im)
         if target:
             im = ImageOps.fit(im, target, method=Image.Resampling.LANCZOS)
@@ -356,7 +359,9 @@ def apply_metadata(store, system, changes, replace=False, expected=...):
     xml = system + "/gamelist.xml"
     old = store.optional(xml)
     if expected is not ... and expected != old:
-        raise ValueError("La lista cambió durante la edición. Actualiza la biblioteca.")
+        raise ValueError(
+            tr("La lista cambió durante la edición. Actualiza la biblioteca.")
+        )
     doc = parse(old)
     nodes = index(doc)
     changed = 0
@@ -385,7 +390,7 @@ def apply_metadata(store, system, changes, replace=False, expected=...):
                 if existing is None:
                     store.put(system + "/" + dest, io.BytesIO(blob))
                 elif existing != blob:
-                    raise ValueError("Colisión en portada")
+                    raise ValueError(tr("Colisión en portada"))
                 val = "./" + dest
             element = node.find(key)
             if element is None:
@@ -409,13 +414,13 @@ def plan(source, target, rows, other, paths, metadata=True):
             or Path(target.root).is_relative_to(source.root)
         )
     ):
-        raise ValueError("Elige dos bibliotecas independientes")
+        raise ValueError(tr("Elige dos bibliotecas independientes"))
     files = {}
     edits = {}
     for path in paths:
         game = rows.get(path)
         if not game or game.issue:
-            raise ValueError(f"No se puede copiar {path}")
+            raise ValueError(tr("No se puede copiar {}").format(path))
         dest = other.get(path)
         if dest:
             if (
@@ -423,7 +428,7 @@ def plan(source, target, rows, other, paths, metadata=True):
                 or game.parts != dest.parts
                 or any(source.digest(p) != target.digest(p) for p in game.parts)
             ):
-                raise ValueError("Conflicto: " + path)
+                raise ValueError(tr("Conflicto: ") + path)
         else:
             for part, size in game.parts.items():
                 if part in files:
@@ -434,7 +439,7 @@ def plan(source, target, rows, other, paths, metadata=True):
                 except FileNotFoundError:
                     files[part] = size
                 else:
-                    raise ValueError("Ya existe: " + part)
+                    raise ValueError(tr("Ya existe: ") + part)
         if metadata:
             keep = (
                 "name",
@@ -465,7 +470,7 @@ def execute(source, target, operations, progress=lambda _: None):
     for path, size in files.items():
         progress(path)
         if source.stat(path).st_size != size:
-            raise ValueError("Tamaño modificado: " + path)
+            raise ValueError(tr("Tamaño modificado: ") + path)
         with source.open(path) as f:
             target.put(path, f)
     for system, items in edits.items():

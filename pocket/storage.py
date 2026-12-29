@@ -10,6 +10,8 @@ import uuid
 from contextlib import suppress
 from pathlib import Path, PurePosixPath
 
+from .i18n import tr
+
 STATE = (
     Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "pocket-romtool"
 )
@@ -23,10 +25,10 @@ def relative(name):
         or "\\" in name
         or any(ord(c) < 32 for c in name)
     ):
-        raise ValueError(f"Ruta no válida: {name!r}")
+        raise ValueError(tr("Ruta no válida: {!r}").format(name))
     p = PurePosixPath(name)
     if ".." in p.parts or not p.parts or name.startswith("~"):
-        raise ValueError(f"Ruta fuera de biblioteca: {name!r}")
+        raise ValueError(tr("Ruta fuera de biblioteca: {!r}").format(name))
     return str(p)
 
 
@@ -64,7 +66,17 @@ df -Th 2>/dev/null || df -h
 for dir in /roms /roms2 /storage/roms /userdata/roms /boot /storage/.config/emulationstation/themes; do
   if test -d "$dir"; then ls -ld "$dir"; fi
 done
-cat /sys/class/graphics/fb0/virtual_size 2>/dev/null"""
+cat /sys/class/graphics/fb0/virtual_size 2>/dev/null
+for f in "$HOME"/.config/retroarch*/retroarch.cfg /storage/.config/retroarch*/retroarch.cfg; do
+  if test -r "$f"; then echo "$f"; grep -E '^(savefile_directory|savestate_directory|sort_savefiles_enable|sort_savestates_enable|savestate_thumbnail_enable|savestate_auto_save|savefiles_in_content_dir|savestates_in_content_dir)[[:space:]]*=' "$f"; fi
+done
+for f in "$HOME"/.emulationstation/es_systems.cfg /etc/emulationstation/es_systems.cfg /storage/.config/emulationstation/es_systems.cfg; do
+  if test -r "$f"; then echo "$f"; grep -Ei '<path>.*(tools|ports|scripts|system)|<extension>.*[.]sh' "$f"; fi
+done
+for dir in /roms /roms2 /storage/roms /userdata/roms; do
+  for d in ports tools bgmusic music launchimages splash; do test ! -d "$dir/$d" || ls -ld "$dir/$d"; done
+done
+for tool in rsync ssh nmcli nmtui connmanctl; do command -v "$tool"; done"""
     _, out, _err = ssh.exec_command(command, timeout=12)
     return out.read(65536).decode(errors="replace").replace("\0", "")
 
@@ -94,10 +106,10 @@ class Store:
     def __init__(self, root, ssh=None):
         self.sftp = None
         if not root or not str(root).strip():
-            raise ValueError("Elige la carpeta de ROMs")
+            raise ValueError(tr("Elige la carpeta de ROMs"))
         if ssh:
             if not str(root).startswith("/"):
-                raise ValueError("Se necesita ruta SSH absoluta")
+                raise ValueError(tr("Se necesita ruta SSH absoluta"))
             self.sftp = ssh.open_sftp()
             self.sftp.get_channel().settimeout(45)
             self.root = self.sftp.normalize(str(root))
@@ -113,7 +125,7 @@ class Store:
             self.root = str(Path(root).expanduser().resolve(strict=True))
             self.identity = self.root
         if self.root == "/" or not stat.S_ISDIR(self.stat("").st_mode):
-            raise ValueError("Elige una subcarpeta existente, no la raíz")
+            raise ValueError(tr("Elige una subcarpeta existente, no la raíz"))
         self.anchor = self.fingerprint()
 
     def fingerprint(self):
@@ -130,7 +142,7 @@ class Store:
 
     def path(self, rel, parents=False):
         if self.fingerprint() != self.anchor:
-            raise OSError("Ha cambiado el montaje")
+            raise OSError(tr("Ha cambiado el montaje"))
         parts = relative(rel).split("/")
         for i in range(len(parts)):
             sub = "/".join(parts[: i + 1])
@@ -142,7 +154,7 @@ class Store:
                     continue
                 break
             if stat.S_ISLNK(mode) or not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
-                raise ValueError(f"Enlace o archivo especial: {sub}")
+                raise ValueError(tr("Enlace o archivo especial: {}").format(sub))
         return self.root + "/" + relative(rel)
 
     def entries(self, folder=""):
@@ -165,7 +177,7 @@ class Store:
         with self.open(rel) as f:
             data = f.read(limit + 1)
             if len(data) > limit:
-                raise ValueError(f"Demasiado grande: {rel}")
+                raise ValueError(tr("Demasiado grande: {}").format(rel))
             return data
 
     def digest(self, rel):
@@ -178,7 +190,9 @@ class Store:
         except FileNotFoundError:
             return None
 
-    def put(self, rel, source, previous=None):
+    def put(
+        self, rel, source, previous=None, *, previous_digest=None, expected_digest=None
+    ):
         """Stage, reread and publish. New files must never replace existing files."""
         dst = self.path(rel, parents=True)
         tmp = rel + "." + uuid.uuid4().hex + ".part"
@@ -197,13 +211,19 @@ class Store:
                     (self.sftp.remove if self.sftp else os.unlink)(temp)
                 raise
         try:
-            if self.digest(tmp) != checksum:
-                raise IOError("Verificación SHA-256 fallida")
-            if previous is None:
+            if (
+                expected_digest is not None and checksum != expected_digest
+            ) or self.digest(tmp) != checksum:
+                raise IOError(tr("Verificación SHA-256 fallida"))
+            if previous is None and previous_digest is None:
                 (self.sftp.rename if self.sftp else publish_local)(temp, dst)
             else:
-                if self.read(rel) != previous:
-                    raise ValueError("El destino cambió. Vuelve a analizar.")
+                if self.digest(rel) != (
+                    previous_digest
+                    if previous_digest is not None
+                    else hashlib.sha256(previous).hexdigest()
+                ):
+                    raise ValueError(tr("El destino cambió. Vuelve a analizar."))
                 mode = stat.S_IMODE(self.stat(rel).st_mode) & 0o777
                 if stat.S_IMODE(self.stat(tmp).st_mode) != mode:
                     (self.sftp.chmod if self.sftp else os.chmod)(temp, mode)
@@ -248,13 +268,13 @@ class Store:
         rel = info["path"]
         current = self.read(rel)
         if hashlib.sha256(current).hexdigest() != info["after"]:
-            raise ValueError("El archivo cambió desde esta copia. No se toca.")
+            raise ValueError(tr("El archivo cambió desde esta copia. No se toca."))
         if info["before"] is None:
             if not rel.endswith("/gamelist.xml"):
-                raise ValueError("Solo se puede retirar una lista creada aquí")
+                raise ValueError(tr("Solo se puede retirar una lista creada aquí"))
             (self.sftp.remove if self.sftp else os.unlink)(self.path(rel))
         else:
             data = (self.backups() / (ident + ".bak")).read_bytes()
             if hashlib.sha256(data).hexdigest() != info["before"]:
-                raise ValueError("Copia dañada")
+                raise ValueError(tr("Copia dañada"))
             self.edit(rel, current, data)

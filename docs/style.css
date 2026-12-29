@@ -84,3 +84,13 @@ footer .brand{margin-right:auto}
 .showcase,.intro{min-width:0}
 .showcase{grid-template-columns:minmax(0,1fr);overflow:clip}
 @media(max-width:850px){.hero,.split,.features{grid-template-columns:minmax(0,1fr)}.orbit{inset:26% 9%}}
+.langs,.tabs{display:flex;align-items:center;gap:14px}
+.langs>a:first-child{color:var(--acid);font:700 14px var(--mono)}
+.tabs{margin-top:32px;gap:4px}
+.tabs button{padding:10px 15px;border:1px solid var(--line);border-radius:8px;font-weight:bold}
+.tabs button.active{background:var(--acid);color:var(--ink)}
+.shot{margin-top:18px}
+.updates{display:grid;grid-template-columns:1fr 1fr;gap:6%;border-top:1px solid var(--line);margin-top:36px;padding:48px 0 0}
+.updates h3{margin-top:18px}
+.updates article>a,.see{color:var(--acid);font-weight:bold;padding:0}
+@media(max-width:850px){.updates{grid-template-columns:1fr;gap:35px}.langs{gap:9px}.brand{font-size:17px}.git{font-size:13px;padding:7px}.tabs button{font-size:14px}}

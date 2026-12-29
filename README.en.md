@@ -1,0 +1,81 @@
+# Pocket ROMtool 0.2.0
+
+[Español](README.md) · [Website](https://tidus747.github.io/pocket-romtool/en.html) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
+
+Compare a Linux PC library with an EmulationStation handheld over SSH/SFTP or mounted storage. This release targets the R36 Plus. Automated tests use temporary libraries and local OpenSSH. Physical hardware and individual firmware builds still need verification.
+
+![Desktop library](docs/assets/library-en.png)
+
+## Start on Linux
+
+You need Python 3.11+, Git, a desktop session and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/tidus747/pocket-romtool.git
+cd pocket-romtool
+uv run pocket-romtool --lang en --demo
+```
+
+The demo uses temporary folders with 14 fictional titles, example saves and one deliberate conflict. Select *Black Orbit* and review a PC-to-device copy. Use *Alpine Shift* to try a slot backup. Close the app to discard demo data. Exported files remain where you saved them.
+
+Remove `--demo` for real libraries. Click **ES / EN** to switch languages. Outside demo mode your choice is stored under `$XDG_CONFIG_HOME/pocket-romtool/language` (normally in `~/.config`). CLI flags and structured fields stay the same across languages.
+
+## Connect and compare
+
+1. **Open PC folder** expects one subfolder per system, such as gba, psx or snes, and optional per-system `gamelist.xml` files. Use matching relative paths on both sides.
+2. **Connect R36** accepts mounted storage or SSH. For SSH, independently verify your device’s host fingerprint and connect once using OpenSSH. Unknown or changed host keys are rejected. Use your agent, key file or a session password. Passwords are excluded from saved profiles. **SSH diagnostics** reads system information, mount points, candidate RetroArch settings, script paths and tools. Use the browse buttons to select the actual ROM and optional artwork roots. Never point them at bootloader partitions.
+3. Close the emulator and frontend before writes. Start with a spare copy of one system. Check free space first. For SD access, power down before removing the card and eject it before reinsertion. Never mount the same partition on two hosts at once.
+4. Search or filter by platform, status or missing metadata. **PC only** and **Device only** refer to relative paths. **Unverified** means the sizes match. **Verify** reads all matching files and compares SHA-256, which can be slow over Wi-Fi. **Identical** applies to game bytes. Metadata can differ. Conflicts and incomplete sets are blocked. Basic UTF-8 CUE, GDI and M3U sets are grouped with their tracks.
+5. Pick the copy direction, select rows with Ctrl or Shift and review the plan. Copies add absent ROMs and fill empty fields. Transfers never delete ROMs or propagate saves, favorites or statistics. Each file is verified and published separately. Interrupted batches can leave completed files or temporary data. Scan and verify before retrying.
+
+## Covers and metadata
+
+**C** cover, **T** thumbnail, **S** summary, **R** rating. The preferred source selector controls the displayed and exported details. Choosing a cover generates a thumbnail. Enter ratings out of ten. They are stored from 0 to 1. Manual edits can replace existing fields. Blank values are ignored. Libretro uses the system and filename stem. IGDB uses the platform and normalized title and requires your own `IGDB_CLIENT_ID` and `IGDB_TOKEN`. Review the edition before saving. No ROM contents are sent to providers. Review their terms and attribution requirements.
+
+## Saves and slots
+
+![Save slots and recovery](docs/assets/saves-en.png)
+
+Open **Game saves** on a selected title or **Saves and slots** for the entire collection. Choose PC or R36. Exact paths are preferred. Ambiguous names appear under **Show all**. **Other folder** opens a different root on the same side. Check `savefile_directory` and `savestate_directory` in the diagnostic output. [plumOS for R36 Plus](https://github.com/game-de-it/plumOS-R36Plus/blob/main/README_EN.md) documents RetroArch saves next to ROMs, but overrides and other emulators can use different locations.
+
+* In-game memory and related files include `.srm`, `.sav`, `.rtc`, `.psrm`, `.mcr`, `.mcd`, `.sra`, `.eep`, `.fla` and `.dsv`. Keep related files together. Standalone emulator directories such as entire PPSSPP profiles are outside this heuristic.
+* Save states include `.state` (slot 0), numbered states and `.state.auto`, with optional appended `.png` previews. Keep the same ROM, core and version. File extensions do not prove compatibility. No formats are converted.
+* Close the game normally first. Select rows to back up, or back up every visible result. Each local version includes a manifest and hashes. The vault is under `$XDG_STATE_HOME/pocket-romtool/saves/` or `~/.local/state/pocket-romtool/saves/`. There is no automatic pruning. Keep an independent backup.
+* Reopen the same source to see its versions. Select a timestamp and **Export backup** or **Restore version**. With no row selected, deleted saves can also be found. Restore checks hashes, snapshots existing progress and writes to the original relative path. Restore the recovery snapshot to undo. If the file was missing there is no previous version. Verify the card identity when reusing a mount path.
+
+## Customization
+
+**Images and themes** previews splash and loading images and theme resources. Preview the center crop before replacing an image. The active boot logo cannot be inferred from a filename. Only use documented user assets. A trusted local theme folder containing `theme.xml` can be installed under a new name. Activate it in the frontend.
+
+**Menu music** looks for existing `bgmusic/` or `music/` folders and theme sounds in the connected ROM root. Add MP3 or Ogg, preview via optional local ffplay, or replace a matching audio file, including existing WAV theme sounds. Enable music in the firmware if supported. The frontend controls playback and transitions. **Images and themes → Pack** uses the [Piensa 3D folder template](packs/piensa3d/README.md) against the ROM root. Supply your own files.
+
+## Pocket Tools
+
+Inspect the full script and destination before installing. The app copies a new executable file, never launches it, installs no services and leaves global configuration alone. Check mount permissions if the executable flag cannot be set. A copied file may remain after a permission error.
+
+* **Pocket-Status** shows the kernel, storage and available commands.
+* **Pocket-Network** shows network status. With NetworkManager, nmtui and an interactive terminal it opens the connection picker. Otherwise use the built-in Wi-Fi settings.
+* **Pocket-Send-Saves** sends matching saves under the ROM root to a new `PocketSaves/DATE-PID/` directory on the PC. You need rsync on both ends, an OpenSSH client on the handheld, SSH access to the PC, an existing `~/PocketSaves` on that PC and a verified SSH alias `pocket-pc` with noninteractive authentication and a least-privilege account. Check from the handheld with `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes pocket-pc true`. This is a separate one-way export. For versioned backups use the desktop. No passwords are embedded.
+
+Where supported, use **ports** as documented for plumOS. For a separate menu choose **toolings** and **Export menu**, supplying the absolute path as seen by the device. The result is a single classic EmulationStation system element for POSIX shell scripts. Only integrate it if your frontend supports user-defined systems. Close the frontend, preserve the original configuration and insert the element under `<systemList>` in a complete user copy of the active file. Never replace a complete configuration with the fragment. Verify existing systems after reloading. Restore your previous file and remove only the added scripts to undo.
+
+## Terminal
+
+```bash
+uv run romtool list ~/ROMs --system gba
+uv run romtool audit ~/ROMs
+uv run romtool export ~/ROMs --device /media/user/EASYROMS --verify --output games.csv
+uv run romtool duplicates ~/ROMs
+uv run romtool probe --host handheld --user username
+uv run romtool compare ~/ROMs --device /roms --host handheld --user username
+uv run romtool sync ~/ROMs --device /media/user/EASYROMS --system gba
+uv run romtool enrich ~/ROMs --provider igdb --path 'gba/Example.gba'
+uv run romtool saves ~/ROMs
+uv run romtool save-backup ~/ROMs --path 'gba/Example.state3' --apply
+uv run romtool save-history ~/ROMs
+uv run romtool save-restore ~/ROMs --id ID
+```
+
+Replace paths with verified locations. With `--device`, SSH applies to that endpoint. Without it SSH targets the primary root. Add `--password` for a secure prompt. Comparison exports include sync status and missing fields on both sides. Use `--format json` for literal values. Sync, enrich, restore and save writes require `--apply`. Sync defaults to absent files, optionally scoped by system or path. Use `--pull` to reverse direction. Enrich requires `--pick N`. Without `--path`, save-backup covers all matching saves.
+
+**Backups and restore** covers XML and edited images or sounds, separately from saves. Media is stored under each system’s `media/pocket/`. XML formatting may change. Backups are under the state directory in `pocket-romtool/backups/`. Restore checks the current digest. Restoring a newly created game list removes only that XML. New ROMs, media, scripts, tracks and themes remain. Revert to your previous theme or remove only files you added. Remote replacements require OpenSSH posix-rename support.

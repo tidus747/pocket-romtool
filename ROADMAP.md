@@ -1,12 +1,12 @@
-# Hoja de ruta
+# Hoja de ruta · Roadmap
 
-| Etapa | Criterio de aceptación |
-| --- | --- |
-| 0.1 · biblioteca | Comparación por ruta y contenido, copia aditiva, fichas, recursos y restauración. Pruebas locales. |
-| 0.2 · R36 Plus | Publicar una matriz por firmware con pruebas de ruta, sistema de archivos, SFTP, acceso a cada tarjeta, splash activo, refresco de EmulationStation y restauración tras reinicio. |
-| 0.3 · colecciones grandes | Caché incremental, progreso por bytes, pausa, reanudación de lotes, espacio disponible y revisión de coincidencias por región y DAT. |
-| 0.4 · metadatos | Cola de revisión por lotes, otras fuentes, idioma, vídeo, manuales y reparación guiada de enlaces rotos. |
-| 0.5 · temas | Vista por sistema, selección del tema activo, clonación desde la consola, fondos, logos, compatibilidad de audio por frontend y pruebas de transición al emulador. |
-| 1.0 · comunidad | Segundo perfil de hardware probado, traducciones, paquetes Linux y una guía de migración. |
+| Versión | Español | English |
+| --- | --- | --- |
+| 0.1 | Biblioteca, sincronización aditiva, fichas, recursos y restauración. | Library, additive sync, metadata, assets and rollback. |
+| 0.2 | Historial de partidas, slots y capturas. Interfaz ES/EN, audio, pack local y Pocket Tools. | Save history, slots, screenshots, ES/EN interface, audio, local pack and Pocket Tools. |
+| 0.3 | Validar R36 Plus por firmware, rutas, splash activo, audio, controles Wi-Fi, menús y restauración tras reinicio. | Verify R36 Plus firmware layouts, active splash, audio, Wi-Fi controls, menus and restore after reboot. |
+| 0.4 | Caché incremental, progreso por bytes y reanudación. | Incremental cache, byte-level progress and resumable transfers. |
+| 0.5 | Más fuentes de metadatos, perfiles para otros emuladores y compatibilidad por núcleo. | More metadata providers, standalone emulator profiles and core compatibility. |
+| 1.0 | Segundo dispositivo probado, paquetes Linux y guía de migración. | Second tested device, Linux packages and a migration guide. |
 
-Cada perfil necesita pruebas sobre hardware antes de anunciar compatibilidad. [Cómo colaborar](CONTRIBUTING.md).
+[Cómo colaborar · Contributing](CONTRIBUTING.md)

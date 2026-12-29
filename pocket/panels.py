@@ -1,0 +1,608 @@
+"""Desktop workflows for save slots and device additions."""
+
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
+    QFileDialog,
+    QHeaderView,
+    QInputDialog,
+    QPlainTextEdit,
+    QTableWidget,
+    QTableWidgetItem,
+)
+
+from . import saves, toolings
+from .catalog import image_bytes
+from .i18n import tr
+from .storage import Store
+from .ui import Dialog, ask, button, image, label, line, row, warn
+
+
+class Saves(Dialog):
+    def __init__(self, parent, stores, game=""):
+        super().__init__(parent, tr("Partidas y slots"))
+        self.stores = stores
+        self.extra = []
+        self.entries = []
+        self.versions = {}
+        self.resize(965, 570)
+        self.source = QComboBox()
+        self.source.addItems(list(stores))
+        self.search = line("", tr("Buscar por juego, ruta o slot"))
+        self.game = game
+        self.filter = button(tr("Ver todos"), self.reset)
+        self.filter.setVisible(bool(game))
+        self.layout_.addWidget(
+            row(
+                self.source,
+                self.search,
+                self.filter,
+                button(tr("Otra carpeta"), self.other),
+            )
+        )
+        self.summary = label("", "sub")
+        self.layout_.addWidget(self.summary)
+        self.grid = g = QTableWidget(0, 4)
+        g.setHorizontalHeaderLabels(
+            [tr("Archivo"), tr("Tipo"), "KiB", tr("Modificado")]
+        )
+        g.setSelectionBehavior(QAbstractItemView.SelectRows)
+        g.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        g.setAlternatingRowColors(True)
+        g.setShowGrid(False)
+        g.verticalHeader().hide()
+        g.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        for i, width in enumerate((90, 78, 150), 1):
+            g.setColumnWidth(i, width)
+        self.art = label("", "sub")
+        self.art.setFixedSize(190, 172)
+        self.art.setAlignment(Qt.AlignCenter)
+        self.layout_.addWidget(row(g, self.art), 1)
+        self.layout_.addWidget(
+            row(
+                button(tr("Ver captura"), self.preview),
+                None,
+                button(tr("Copiar visibles"), lambda: self.backup(True)),
+                button(tr("Copiar selección"), lambda: self.backup(False), "primary"),
+            )
+        )
+        self.history = QComboBox()
+        self.history.setMinimumWidth(420)
+        self.history.setSizeAdjustPolicy(
+            QComboBox.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.layout_.addWidget(label(tr("VERSIONES LOCALES · UTC"), "caps"))
+        self.layout_.addWidget(
+            row(
+                self.history,
+                button(tr("Exportar copia"), self.export),
+                button(tr("Restaurar versión"), self.restore),
+            )
+        )
+        self.note = label(
+            tr(
+                "Cierra el juego antes de copiar o restaurar. Usa el mismo núcleo y versión para los estados."
+            ),
+            "sub",
+        )
+        self.layout_.addWidget(self.note)
+        self.end(tr("Cerrar"))
+        self.source.currentIndexChanged.connect(self.load)
+        self.search.textChanged.connect(self.render)
+        self.grid.itemSelectionChanged.connect(self.selection)
+        self.finished.connect(self.cleanup)
+
+    def cleanup(self, *_):
+        for st in self.extra:
+            st.close()
+
+    def reject(self):
+        if self.isEnabled():
+            super().reject()
+
+    def other(self):
+        parent = self.parent()
+        if parent.temp:
+            return warn(self, tr("Demo temporal"))
+        if self.current.sftp:
+            path, ok = QInputDialog.getText(
+                self, "SFTP", tr("Ruta absoluta en la consola")
+            )
+            if not ok:
+                return
+            ssh = parent.ssh
+        else:
+            path = QFileDialog.getExistingDirectory(self, tr("Otra carpeta"))
+            ssh = None
+        if not path:
+            return
+
+        def add(st):
+            self.extra.append(st)
+            key = ("SSH " if ssh else "SD / PC ") + path
+            self.stores[key] = (st, {})
+            self.game = ""
+            self.filter.hide()
+            self.source.addItem(key)
+            self.source.setCurrentIndex(self.source.count() - 1)
+
+        parent.work(tr("Abriendo"), lambda _: Store(path, ssh), add, self)
+
+    def reset(self):
+        self.game = ""
+        self.filter.hide()
+        self.render()
+
+    def load(self, *_):
+        self.current, library = self.stores[self.source.currentText()]
+        self.entries = []
+        self.versions = {}
+        self.render()
+        st = self.current
+
+        def done(result):
+            self.entries, self.versions = result
+            self.render()
+
+        self.parent().work(
+            tr("Buscando partidas"),
+            lambda _: (saves.discover(st, library), saves.history(st)),
+            done,
+            self,
+        )
+
+    def render(self, *_):
+        q = self.search.text().casefold()
+        self.visible = [
+            s
+            for s in self.entries
+            if (not self.game or s.game == self.game)
+            and q in (s.path + " " + s.kind + " " + s.game).casefold()
+        ]
+        self.summary.setText(
+            str(len(self.visible))
+            + " / "
+            + str(len(self.entries))
+            + "   ·   "
+            + self.current.root
+            + ("   ·   " + self.game if self.game else "")
+        )
+        self.grid.blockSignals(True)
+        self.grid.clearContents()
+        self.grid.setRowCount(len(self.visible))
+        for i, s in enumerate(self.visible):
+            for j, text in enumerate(
+                (
+                    s.path,
+                    s.kind,
+                    f"{s.size / 1024:.1f}",
+                    datetime.fromtimestamp(s.modified).strftime("%Y-%m-%d %H:%M"),
+                )
+            ):
+                cell = QTableWidgetItem(text)
+                cell.setToolTip(s.path)
+                self.grid.setItem(i, j, cell)
+        self.grid.clearSelection()
+        self.grid.blockSignals(False)
+        self.selection()
+
+    def selected(self):
+        return [
+            self.visible[x.row()] for x in self.grid.selectionModel().selectedRows()
+        ]
+
+    def selection(self):
+        self.art.setText(tr("Selecciona un slot"))
+        selected = self.selected()
+        if selected:
+            self.art.setText(
+                selected[0].kind
+                + "\n"
+                + (
+                    tr("Captura disponible")
+                    if selected[0].preview
+                    else tr("Sin captura")
+                )
+            )
+        self.history.clear()
+        q = self.search.text().casefold()
+        for key, info in self.versions.items():
+            if selected and info["path"] not in {s.path for s in selected}:
+                continue
+            if self.game and self.game != info["game"]:
+                continue
+            if (
+                q
+                not in (
+                    info["path"] + " " + info["kind"] + " " + info["game"]
+                ).casefold()
+            ):
+                continue
+            self.history.addItem(
+                info["created"][:19].replace("T", " ")
+                + "   ·   "
+                + info["path"]
+                + "   ·   "
+                + info["files"][info["path"]][:8],
+                key,
+            )
+        if not self.history.count():
+            self.history.addItem(tr("Sin copias para esta selección"))
+
+    def preview(self):
+        selected = self.selected()
+        if not selected or not selected[0].preview:
+            return warn(self, tr("Sin captura"))
+        self.parent().work(
+            tr("Leyendo"),
+            lambda _: image_bytes(self.current.read(selected[0].preview), 320),
+            lambda data: image(self.art, data, 186, 170),
+            self,
+        )
+
+    def backup(self, all_visible):
+        items = self.visible if all_visible else self.selected()
+        if not items:
+            return warn(self, tr("Selecciona una partida"))
+        if not ask(
+            self,
+            tr("Crear copias locales"),
+            str(len(items))
+            + "   ·   "
+            + str(sum(i.size for i in items) // 1024)
+            + " KiB\n"
+            + str(saves.vault(self.current)),
+        ):
+            return
+
+        def run(step):
+            for item in items:
+                step(item.path)
+                saves.snapshot(self.current, item)
+
+        self.parent().work(tr("Copiando"), run, lambda _: self.load(), self)
+
+    def restore(self):
+        key = self.history.currentData()
+        if not key:
+            return
+        path = self.versions[key]["path"]
+        if ask(
+            self,
+            tr("Restaurar versión"),
+            self.history.currentText()
+            + "\n→ "
+            + self.current.root
+            + "/"
+            + path
+            + "\n"
+            + tr(
+                "Se guardará una copia del progreso actual. Cierra el emulador antes de continuar."
+            ),
+        ):
+            self.parent().work(
+                tr("Restaurando"),
+                lambda _: saves.restore(self.current, key),
+                lambda _: self.load(),
+                self,
+            )
+
+    def export(self):
+        key = self.history.currentData()
+        if not key:
+            return
+        dest = QFileDialog.getExistingDirectory(self, tr("Exportar copia"))
+        if not dest:
+            return
+        info = self.versions[key]
+
+        def run(step):
+            st = Store(saves.vault(self.current) / key)
+            out = Store(dest)
+            for path, digest in info["files"].items():
+                with st.open(path) as f:
+                    out.put(key + "/" + path, f, expected_digest=digest)
+
+        self.parent().work(
+            tr("Exportar copia"), run, lambda _: warn(self, dest + "/" + key), self
+        )
+
+
+def open_saves(window, selected=False):
+    stores = {}
+    if window.device:
+        stores["R36"] = (window.device, window.right)
+    if window.pc:
+        stores["PC"] = (window.pc, window.left)
+    if not stores:
+        return warn(window, tr("Abre una biblioteca."))
+    game = ""
+    if selected and window.selected():
+        game = window.selected()[0]
+        if window.preferred(game)[0] == window.pc:
+            stores = {"PC": stores["PC"], **stores}
+    dlg = Saves(window, stores, game)
+    from PySide6.QtCore import QTimer
+
+    QTimer.singleShot(0, dlg.load)
+    dlg.exec()
+
+
+def scripts(window):
+    st = window.device
+    if not st:
+        return warn(window, tr("Conecta una consola o una tarjeta."))
+
+    def show(folders):
+        dlg = Dialog(window, tr("Herramientas de consola"))
+        dlg.resize(735, 560)
+        menu = QComboBox()
+        menu.addItems([x for x in toolings.MENUS if x in folders or x == "toolings"])
+        files = QComboBox()
+        for path in sorted(toolings.BUNDLED.glob("*.sh")):
+            files.addItem(path.name, path)
+        code = QPlainTextEdit()
+        code.setReadOnly(True)
+
+        def select(*_):
+            try:
+                dlg.payload = toolings.script_data(files.currentData())
+                code.setPlainText(dlg.payload.decode())
+            except Exception as exc:
+                dlg.payload = None
+                code.clear()
+                warn(dlg, exc)
+
+        def custom():
+            p = QFileDialog.getOpenFileName(
+                dlg, tr("Script local"), "", "Shell (*.sh)"
+            )[0]
+            if p:
+                files.addItem(Path(p).name, Path(p))
+                files.setCurrentIndex(files.count() - 1)
+
+        def deploy():
+            name = files.currentText()
+            dest = menu.currentText()
+            data = dlg.payload
+            if data and ask(
+                dlg,
+                tr("Copiar script"),
+                st.root
+                + "/"
+                + dest
+                + "/"
+                + name
+                + "\n"
+                + tr(
+                    "Revisa el código. Se copiará con permiso de ejecución. No se ejecutará ahora."
+                ),
+            ):
+                window.work(
+                    tr("Copiando"),
+                    lambda _: toolings.install_script(st, dest, name, data),
+                    lambda rel: warn(dlg, tr("Instalado") + " · " + rel),
+                    dlg,
+                )
+
+        def export():
+            root, ok = QInputDialog.getText(
+                dlg,
+                "EmulationStation",
+                tr("Raíz de ROMs en la consola"),
+                text=st.root if st.sftp else "",
+            )
+            if not ok:
+                return
+            try:
+                xml = toolings.menu_fragment(root)
+                path = QFileDialog.getSaveFileName(
+                    dlg, tr("Exportar menú"), "pocket-system.xml", "XML (*.xml)"
+                )[0]
+                if path:
+                    with Path(path).open("x", encoding="utf-8") as f:
+                        f.write(xml)
+            except Exception as exc:
+                warn(dlg, exc)
+
+        files.currentIndexChanged.connect(select)
+        select()
+        dlg.layout_.addWidget(row(files, button(tr("Script local"), custom), menu))
+        dlg.layout_.addWidget(code, 1)
+        note = label(
+            tr(
+                "Usa ports si tu firmware admite scripts. Para un menú aparte, elige toolings y exporta el fragmento XML. El programa no modifica es_systems.cfg."
+            ),
+            "sub",
+        )
+        note.setWordWrap(True)
+        dlg.layout_.addWidget(note)
+        dlg.layout_.addWidget(
+            row(
+                button(tr("Exportar menú"), export),
+                None,
+                button(tr("Copiar script"), deploy, "primary"),
+            )
+        )
+        dlg.end(tr("Cerrar"))
+        dlg.exec()
+
+    window.work(tr("Leyendo"), lambda _: toolings.folders(st), show)
+
+
+def music(window):
+    import shutil
+    import tempfile
+
+    from PySide6.QtCore import QProcess
+
+    st = window.device
+    if not st:
+        return warn(window, tr("Conecta una consola o una tarjeta."))
+
+    def show(items):
+        dlg = Dialog(window, tr("Música del menú"))
+        dlg.resize(650, 390)
+        folder = QComboBox()
+        folder.addItems(list(items))
+        tracks = QComboBox()
+        player = QProcess(dlg)
+        player.setProgram(shutil.which("ffplay") or "ffplay")
+        cache = tempfile.TemporaryDirectory()
+
+        def stop():
+            if player.state() != QProcess.NotRunning:
+                player.kill()
+                player.waitForFinished(2000)
+
+        def refresh(*_):
+            stop()
+            tracks.clear()
+            tracks.addItems(items.get(folder.currentText(), []))
+            add_button.setEnabled(folder.currentText() in toolings.MUSIC)
+            preview_button.setEnabled(bool(tracks.count()))
+            replace_button.setEnabled(bool(tracks.count()))
+
+        def play():
+            if not shutil.which("ffplay"):
+                return warn(
+                    dlg, tr("Instala ffplay en el PC para escuchar las pistas.")
+                )
+            stop()
+            name = tracks.currentText()
+            rel = folder.currentText() + "/" + name
+            fmt = Path(name).suffix.lower()[1:]
+
+            def listen(data):
+                path = Path(cache.name) / ("preview." + fmt)
+                path.write_bytes(data)
+                player.setArguments(
+                    [
+                        "-nodisp",
+                        "-autoexit",
+                        "-loglevel",
+                        "error",
+                        "-protocol_whitelist",
+                        "file",
+                        "-f",
+                        fmt,
+                        str(path),
+                    ]
+                )
+                player.start()
+
+            window.work(
+                tr("Leyendo"), lambda _: st.read(rel, 64 * 1024 * 1024), listen, dlg
+            )
+
+        def done(_):
+            dlg.accept()
+
+        def add():
+            path = QFileDialog.getOpenFileName(
+                dlg, tr("Añadir pista"), "", "Audio (*.ogg *.mp3)"
+            )[0]
+            dest = folder.currentText()
+            if path and ask(
+                dlg, tr("Añadir pista"), st.root + "/" + dest + "/" + Path(path).name
+            ):
+                window.work(
+                    tr("Copiando"),
+                    lambda _: toolings.apply_pack(
+                        st, [toolings.audio_plan(st, dest, path)]
+                    ),
+                    done,
+                    dlg,
+                )
+
+        def replace():
+            rel = folder.currentText() + "/" + tracks.currentText()
+            ext = Path(rel).suffix.lower()
+            path = QFileDialog.getOpenFileName(
+                dlg, tr("Sustituir audio"), "", "Audio (*" + ext + ")"
+            )[0]
+            if not path or Path(path).suffix.lower() != ext:
+                return
+            if ask(dlg, tr("Guardar con copia"), path + "\n→ " + st.root + "/" + rel):
+
+                def change(_):
+                    new = toolings.audio_file(path)
+                    if len(new) > 24 * 1024 * 1024:
+                        raise ValueError(tr("Máximo 24 MB"))
+                    st.edit(rel, st.read(rel), new)
+
+                window.work(tr("Guardando"), change, done, dlg)
+
+        note = label(
+            tr(
+                "Activa la música del frontend en los ajustes de sonido de la consola. La carpeta debe existir y ser compatible con el firmware."
+            ),
+            "sub",
+        )
+        note.setWordWrap(True)
+        dlg.layout_.addWidget(note)
+        dlg.layout_.addWidget(folder)
+        dlg.layout_.addWidget(tracks)
+        preview_button = button(tr("Escuchar en PC"), play)
+        replace_button = button(tr("Sustituir audio"), replace)
+        add_button = button(tr("Añadir pista"), add)
+        dlg.layout_.addWidget(
+            row(
+                preview_button,
+                button(tr("Parar"), stop),
+                None,
+                replace_button,
+                add_button,
+            )
+        )
+        if not items:
+            dlg.layout_.addWidget(
+                label(
+                    tr("No se encontró una carpeta de música ni sonidos de tema."),
+                    "sub",
+                )
+            )
+        dlg.end(tr("Cerrar"))
+        folder.currentIndexChanged.connect(refresh)
+        tracks.currentIndexChanged.connect(lambda _: stop())
+        refresh()
+        try:
+            dlg.exec()
+        finally:
+            stop()
+            cache.cleanup()
+
+    window.work(tr("Leyendo"), lambda _: toolings.audio_locations(st), show)
+
+
+def pack(window, owner):
+    folder = QFileDialog.getExistingDirectory(owner, "Piensa 3D")
+    if not folder:
+        return
+    st = window.device
+
+    def review(plans):
+        view = Dialog(owner, "Pack · Piensa 3D")
+        view.layout_.addWidget(label(st.root, "sub"))
+        for rel, old, new in plans:
+            view.layout_.addWidget(label(("↻ " if old is not None else "+ ") + rel))
+            if rel.endswith((".jpg", ".png")):
+                art = label()
+                image(art, new, 240, 135)
+                view.layout_.addWidget(art)
+        view.end(tr("Aplicar pack"))
+        if view.exec():
+            window.work(
+                tr("Copiando"),
+                lambda _: toolings.apply_pack(st, plans),
+                lambda _: owner.accept(),
+                owner,
+            )
+
+    window.work(
+        tr("Vista previa"), lambda _: toolings.pack_plan(st, folder), review, owner
+    )

@@ -8,6 +8,7 @@ from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .catalog import image_bytes, title
+from .i18n import tr
 
 PLATFORMS = {
     "psx": (7, "Sony - PlayStation"),
@@ -38,14 +39,14 @@ def request(url, body=None, headers=None):
     with build_opener(NoRedirect).open(req, timeout=18) as res:
         data = res.read(10000001)
         if len(data) > 10000000:
-            raise ValueError("Respuesta demasiado grande")
+            raise ValueError(tr("Respuesta demasiado grande"))
         return data
 
 
 def lookup(game, provider):
     platform = PLATFORMS.get(game.system.lower())
     if not platform:
-        raise ValueError("Sistema sin proveedor configurado")
+        raise ValueError(tr("Sistema sin proveedor configurado"))
     if provider == "libretro":
         name = re.sub(r'[&*/:`"<>?\\|]', "_", PurePosixPath(game.path).stem)
         url = (
@@ -59,7 +60,7 @@ def lookup(game, provider):
     client, token = os.getenv("IGDB_CLIENT_ID"), os.getenv("IGDB_TOKEN")
     if not client or not token:
         raise ValueError(
-            "Define IGDB_CLIENT_ID e IGDB_TOKEN en el entorno. Consulta README."
+            tr("Define IGDB_CLIENT_ID e IGDB_TOKEN en el entorno. Consulta README.")
         )
     query = re.sub(r"[^\w .-]", " ", title(game.path))[:120]
     body = f'search "{query}"; fields name,summary,rating,cover.image_id,first_release_date; where platforms = ({platform[0]}); limit 8;'

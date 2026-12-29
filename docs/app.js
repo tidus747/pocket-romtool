@@ -1,7 +1,8 @@
+const english=document.documentElement.lang==='en';
 const games = [
-  ["GBA", "Alpine Shift", "✓ Igual", "#6444bc", "#fb968b", "#ffda77"],
-  ["PSX", "Black Orbit", "→ Solo PC", "#122a5b", "#3685a9", "#71f4ec"],
-  ["SNES", "Cinder Valley", "↙ Solo consola", "#7d2c64", "#fc705b", "#fcdd8c"]
+  ["GBA", "Alpine Shift", english?"✓ Identical":"✓ Igual", "#6444bc", "#fb968b", "#ffda77"],
+  ["PSX", "Black Orbit", english?"→ PC only":"→ Solo PC", "#122a5b", "#3685a9", "#71f4ec"],
+  ["SNES", "Cinder Valley", english?"↙ Device only":"↙ Solo consola", "#7d2c64", "#fc705b", "#fcdd8c"]
 ];
 let index = 0;
 const el = selector => document.querySelector(selector);
@@ -50,13 +51,35 @@ el("#copy").addEventListener("click", async event => {
   const button = event.currentTarget;
   try {
     await navigator.clipboard.writeText(el("#commands").textContent);
-    button.textContent = "Copiado ✓";
+    button.textContent = english?"Copied ✓":"Copiado ✓";
   } catch {
     const range=document.createRange();
     range.selectNodeContents(el("#commands"));
     getSelection().removeAllRanges();
     getSelection().addRange(range);
-    button.textContent="Seleccionado";
+    button.textContent=english?"Selected":"Seleccionado";
   }
-  setTimeout(()=>button.textContent="Copiar",2500);
+  setTimeout(()=>button.textContent=english?"Copy":"Copiar",2500);
+});
+const tabs = document.querySelectorAll(".tabs button");
+const alt = el(".shot img").alt;
+for (const tab of tabs) {
+  tab.addEventListener("click", () => {
+    for(const t of tabs) {
+      t.classList.toggle("active",t===tab);
+      t.setAttribute("aria-pressed",String(t===tab));
+    }
+    const saves=tab.dataset.page==="saves";
+    const path="assets/"+tab.dataset.page+(english?"-en":"")+".png";
+    const img=el(".shot img");
+    img.width=saves?965:1240;
+    img.height=saves?570:716;
+    img.alt=saves?(english?"RetroArch save slots and backup history":"Slots de RetroArch e historial de copias"):alt;
+    img.src=path;
+    el(".shot").href=path;
+  });
+}
+el(".see").addEventListener("click",()=>{
+  tabs[1].click();
+  el(".tabs").scrollIntoView();
 });

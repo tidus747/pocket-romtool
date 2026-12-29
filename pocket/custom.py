@@ -7,6 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 from .catalog import image_bytes
+from .i18n import tr
 from .storage import relative
 
 FOLDERS = ("launchimages", "splash", "splashscreens", "themes")
@@ -35,14 +36,14 @@ def prepare(store, rel, raw):
         "loading.jpg",
         "logo.bmp",
     ):
-        raise ValueError("Recurso de solo lectura")
+        raise ValueError(tr("Recurso de solo lectura"))
     old = store.read(rel)
     with Image.open(io.BytesIO(old)) as im:
         if (
             im.format != FORMATS[Path(rel).suffix.lower()]
             or im.width * im.height > 20000000
         ):
-            raise ValueError("Formato no compatible")
+            raise ValueError(tr("Formato no compatible"))
         return old, image_bytes(raw, fmt=im.format, target=im.size)
 
 
@@ -51,7 +52,7 @@ def theme_files(folder):
     files = []
     for p in folder.rglob("*"):
         if p.is_symlink():
-            raise ValueError("Enlace en el tema")
+            raise ValueError(tr("Enlace en el tema"))
         if not p.is_file():
             continue
         if p.suffix.lower() not in {
@@ -70,7 +71,7 @@ def theme_files(folder):
             ".md",
             ".txt",
         }:
-            raise ValueError("Recurso no admitido: " + p.name)
+            raise ValueError(tr("Recurso no admitido: ") + p.name)
         files.append(
             (
                 p,
@@ -80,7 +81,7 @@ def theme_files(folder):
             )
         )
     if not any(p.name == "theme.xml" for p, _ in files):
-        raise ValueError("Falta theme.xml")
+        raise ValueError(tr("Falta theme.xml"))
     return files
 
 
@@ -91,7 +92,7 @@ def install(store, files):
     except FileNotFoundError:
         pass
     else:
-        raise ValueError("El tema ya existe. Usa otro nombre.")
+        raise ValueError(tr("El tema ya existe. Usa otro nombre."))
     for p, dst in sorted(files, key=lambda pair: pair[0].suffix == ".xml"):
         with p.open("rb") as f:
             store.put(dst, f)

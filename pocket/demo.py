@@ -134,3 +134,13 @@ def populate(root):
     (root / "device" / "launchimages" / "loading.png").write_bytes(
         poster("Pocket Demo")
     )
+
+    for sub in ("ports", "bgmusic", "splash"):
+        (root / "device" / sub).mkdir()
+    (root / "device/splash/splash.png").write_bytes(poster("Piensa Lab", 1))
+    for side in ("pc", "device"):
+        name = root / side / "gba" / "Alpine Shift"
+        for ext in (".srm", ".state", ".state3", ".state.auto"):
+            name.with_suffix(ext).write_bytes((side + " demo " + ext).encode() * 1024)
+        name.with_suffix(".state3.png").write_bytes(poster("Alpine Shift"))
+    (root / "device/psx/Gravity Club.mcr").write_bytes(b"example")

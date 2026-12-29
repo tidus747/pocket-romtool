@@ -9,6 +9,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from .catalog import apply_metadata, compare, execute, export, plan, scan
+from .i18n import tr
 from .providers import download, lookup
 from .storage import Store, connect, probe
 
@@ -18,7 +19,7 @@ def run(args):
         ssh = None
         if args.host:
             if not args.user:
-                raise ValueError("--user requerido")
+                raise ValueError(tr("--user requerido"))
             ssh = connect(
                 args.host,
                 args.user,
@@ -28,22 +29,26 @@ def run(args):
             )
             stack.callback(ssh.close)
         if args.device and args.action not in ("sync", "compare", "export"):
-            raise ValueError("--device solo para compare, sync o export")
+            raise ValueError(tr("--device solo para compare, sync o export"))
         if args.action == "probe":
             if not ssh:
-                raise ValueError("Usa --host y --user")
+                raise ValueError(tr("Usa --host y --user"))
             print(probe(ssh))
             return
         if not args.root:
-            raise ValueError("Falta ROOT")
+            raise ValueError(tr("Falta ROOT"))
         a = Store(args.root, ssh if not args.device else None)
         stack.callback(a.close)
+        if args.action in ("saves", "save-backup", "save-restore", "save-history"):
+            from .saves import command
+
+            return command(args, a)
         if args.action == "backups":
             print(json.dumps(a.history(), indent=2))
             return
         if args.action == "restore":
             if not args.id:
-                raise ValueError("--id requerido")
+                raise ValueError(tr("--id requerido"))
             print(a.history()[args.id])
             if args.apply:
                 a.restore(args.id)
@@ -78,7 +83,7 @@ def run(args):
                     len(group),
                     dict(Counter(k for r in group for k in r.missing)),
                 )
-            print(f"{len(rows)} ROMs · {len(issues)} incidencias")
+            print(tr("{} ROMs · {} incidencias").format(len(rows), len(issues)))
         elif args.action == "list":
             for r in rows:
                 print(r.name, r.system, r.path, ",".join(r.missing), sep="\t")
@@ -108,7 +113,7 @@ def run(args):
                         print(*paths, sep="\t")
         elif args.action == "enrich":
             if not args.path:
-                raise ValueError("Elige una ROM con --path sistema/archivo")
+                raise ValueError(tr("Elige una ROM con --path sistema/archivo"))
             row = left[args.path]
             if row.issue:
                 raise ValueError(row.issue)
@@ -117,7 +122,7 @@ def run(args):
                 print(i, name, values, url)
             if args.apply:
                 if not 1 <= args.pick <= len(options):
-                    raise ValueError("Selecciona --pick N")
+                    raise ValueError(tr("Selecciona --pick N"))
                 _, values, url = options[args.pick - 1]
                 pics = {
                     k: True
@@ -127,11 +132,12 @@ def run(args):
                 if pics:
                     pics = dict.fromkeys(pics, download(url))
                 print(
-                    apply_metadata(a, row.system, [(row.path, values, pics)]), "campos"
+                    apply_metadata(a, row.system, [(row.path, values, pics)]),
+                    tr("campos"),
                 )
         else:
             if not args.device:
-                raise ValueError("--device requerido")
+                raise ValueError(tr("--device requerido"))
             b = Store(args.device, ssh)
             stack.callback(b.close)
             right, errors = scan(b, args.system)
@@ -152,13 +158,13 @@ def run(args):
             if not args.path and any(
                 [args.search, args.missing, args.favorites, args.never_played]
             ):
-                raise ValueError("sync admite --system o --path")
+                raise ValueError(tr("sync admite --system o --path"))
             ops = plan(a, b, left, right, paths, not args.rom_only)
             print(json.dumps(ops, ensure_ascii=False, indent=2))
             if args.apply:
                 execute(a, b, ops, print)
             else:
-                print("Simulación. Usa --apply para escribir.")
+                print(tr("Simulación. Usa --apply para escribir."))
 
 
 def main():
@@ -167,7 +173,7 @@ def main():
         "action",
         nargs="?",
         default="gui",
-        choices="gui scan list audit doctor export duplicates probe compare sync enrich backups restore".split(),
+        choices="gui scan list audit doctor export duplicates probe compare sync enrich backups restore saves save-backup save-restore save-history".split(),
     )
     parser.add_argument("root", nargs="?")
     for option in ("host", "user", "key", "device", "path", "id", "output", "search"):
@@ -189,7 +195,11 @@ def main():
     parser.add_argument("--system", action="append")
     parser.add_argument("--format", choices=["csv", "json"], default="csv")
     parser.add_argument("--missing", choices=["image", "thumbnail", "rating", "desc"])
+    parser.add_argument("--lang", choices=("es", "en"))
     args = parser.parse_args()
+    from .i18n import configure
+
+    configure(args.lang)
     if args.action == "gui":
         from .gui import launch
 

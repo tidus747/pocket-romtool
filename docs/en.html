@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket ROMtool | Your retro library on Linux</title>
+<meta name="description" content="Compare and curate your EmulationStation collections on Linux. An open source desktop app and CLI.">
+<meta name="theme-color" content="#111519">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header><nav class="wrap"><a class="brand" href="#inicio"><img alt="" src="assets/mark.svg" width="32" height="32">Pocket <em>ROMtool</em></a>
+<div class="links"><a href="#biblioteca">Library</a><a href="#instalar">Install</a><a href="#colabora">Contribute</a></div>
+<div class="langs"><a href="index.html" lang="es" hreflang="es">ES</a><a class="git" href="https://github.com/tidus747/pocket-romtool">GitHub →</a></div></nav></header>
+<main id="inicio">
+<section class="hero wrap">
+<div class="intro">
+<div class="kicker"><i></i> V.0.2.0 &nbsp; / &nbsp; LINUX &nbsp; / &nbsp; GPLv3</div>
+<h1>Your ROMs,<br><em>in order.</em></h1>
+<p>Compare your PC and handheld, fill in missing covers and back up your saves. Pick your games and your starting point.</p>
+<div class="actions"><a class="cta" href="#instalar">Try on Linux <span>↓</span></a><a class="secondary" href="#biblioteca">See the app</a></div>
+<small>SSH and SFTP &nbsp; · &nbsp; Mounted SD or USB &nbsp; · &nbsp; EmulationStation</small>
+</div>
+<div class="showcase">
+<div class="orbit"></div>
+<div class="console">
+<div class="screen">
+<canvas width="192" height="138" aria-hidden="true"></canvas>
+<div class="hud"><span id="platform">GBA</span><span id="position">01 / 03</span></div>
+<div id="game" aria-live="polite">Alpine Shift</div>
+<div class="badge" id="status">✓ Identical</div>
+</div>
+<div class="strip">P O C K E T <i></i></div>
+<div class="controls">
+<div class="pad"><button aria-label="Previous game" class="prev">◀</button><button aria-label="Next game" class="next">▶</button></div>
+<div class="ab"><button aria-label="Previous" class="prev">B</button><button aria-label="Next" class="next">A</button></div>
+</div>
+<div class="slots"></div><div class="speaker"></div>
+</div>
+<div class="caption"><button class="prev" aria-label="Previous">←</button><span>DEMO · SWITCH GAMES</span><button class="next" aria-label="Next">→</button></div>
+</div>
+</section>
+<section class="wrap library" id="biblioteca">
+<div class="kicker">01 &nbsp; / &nbsp; LIBRARY</div>
+<h2>Two collections. One view.</h2>
+<p>Filter by system, status or missing details. When file sizes match, verify the contents to confirm both copies are identical.</p>
+<div class="tabs"><button class="active" aria-pressed="true" data-page="library">Library</button><button aria-pressed="false" data-page="saves">Saves and slots</button></div>
+<a href="assets/library-en.png" class="shot" aria-label="Enlarge Pocket ROMtool screenshot"><img src="assets/library-en.png" width="1240" height="716" loading="lazy" alt="Pocket ROMtool showing sample games and Alpine Shift selected."></a>
+<div class="features">
+<article><b>01</b><h3>Choose a direction</h3><p>Copy in either direction. Review the plan before confirming. Conflicting files are blocked.</p></article>
+<article><b>02</b><h3>Fill in details</h3><p>Pick covers, generate thumbnails and save summaries and ratings. Search Libretro or use your IGDB account.</p></article>
+<article><b>03</b><h3>Customize the menu</h3><p>Preview splash images, install themes and listen to menu tracks. Playback depends on your firmware.</p></article>
+</div>
+<div class="updates"><article><div class="kicker">SAVE · 03</div><h3>Return to a save.</h3><p>Back up in-game saves and RetroArch states separately. Check available screenshots and restore a slot while keeping a copy of your current progress.</p><button class="see">View saves ↑</button></article>
+<article><div class="kicker">POCKET TOOLS</div><h3>Take your tools along.</h3><p>Check network status, open a Wi-Fi picker when available or send saves to your PC over SSH. Review each script before installing.</p><a href="https://github.com/tidus747/pocket-romtool/blob/main/README.en.md#pocket-tools">Set up Pocket Tools →</a></article></div>
+</section>
+<section id="instalar" class="install"><div class="wrap split">
+<div><div class="kicker">02 &nbsp; / &nbsp; INSTALL</div><h2>Try the<br>demo first.</h2>
+<p>Try 14 fictional games, sample save slots and a deliberate conflict in temporary folders. Leave your card in the handheld.</p>
+<p>You need Git, <a href="https://docs.astral.sh/uv/">uv</a> and a Linux desktop. <a href="https://github.com/tidus747/pocket-romtool/blob/main/README.en.md">Full guide →</a></p></div>
+<div class="terminal"><div><span>● ● ● &nbsp; &nbsp; bash</span><button id="copy">Copy</button></div>
+<pre><code id="commands">git clone https://github.com/tidus747/pocket-romtool.git
+cd pocket-romtool
+uv run pocket-romtool --lang en --demo</code></pre>
+<small>To open your library, remove <strong>--demo</strong>.</small></div>
+</div></section>
+<section id="colabora" class="wrap split community">
+<div><div class="kicker">03 &nbsp; / &nbsp; COMMUNITY</div><h2>What do<br>you play on?</h2></div>
+<div><p>Our first target is the R36 Plus. Transfers have been tested with local OpenSSH on Linux. We still need to verify each firmware on real devices.</p>
+<p>Share your handheld’s folder layout, try a spare card or contribute a new sync method.</p>
+<div class="actions"><a class="cta" href="https://github.com/tidus747/pocket-romtool/issues/new?template=device.md">Report a device →</a><a href="https://github.com/tidus747/pocket-romtool/blob/main/CONTRIBUTING.md">Contribute</a></div>
+</div></section>
+</main>
+<footer><div class="wrap"><a href="#inicio" class="brand"><img alt="" src="assets/mark.svg" width="26" height="26">Pocket <em>ROMtool</em></a><a href="https://github.com/tidus747/pocket-romtool/blob/main/LICENSE">GPLv3</a><a href="https://github.com/tidus747/pocket-romtool/blob/main/ROADMAP.md">Roadmap →</a></div></footer>
+</body></html>
