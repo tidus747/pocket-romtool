@@ -10,7 +10,7 @@
 
 </div>
 
-**0.2.2 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
+**0.2.3 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
 
 **English** · A local-first EmulationStation manager for Linux. Compare a PC library with a mounted card or an SSH/SFTP handheld, preview additive transfers, verify files and curate artwork. Try `uv run pocket-romtool --demo`. See the [English instructions](README.en.md). Device reports and translations are welcome. [Contributor guide](CONTRIBUTING.md).
 
@@ -18,26 +18,26 @@
 
 ### Debian 13
 
-[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/pocket-romtool_0.2.2-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.2)
+[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.3/pocket-romtool_0.2.3-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.3/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.3)
 
 Guarda ambos archivos en una misma carpeta del PC. Desde esa carpeta ejecuta primero la comprobación. Continúa solo si indica que el .deb es correcto.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.2-1_all.deb
+sudo apt install ./pocket-romtool_0.2.3-1_all.deb
 pocket-romtool --demo
 ```
 
-Si tienes la 0.2.1, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.1) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.1-1_all.deb`.
+Si tienes la 0.2.2, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.2) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.2-1_all.deb`.
 
 APT instala las dependencias del sistema. Abre **Pocket ROMtool** desde el menú de juegos o ejecuta `pocket-romtool` como usuario normal. El lanzador incluye una acción para la demo. Para escuchar audio en el PC puedes instalar `ffmpeg`. Con `sudo apt remove pocket-romtool` se desinstala la aplicación y se conservan los perfiles y copias de usuario.
 
 ### Otros escritorios Linux
 
-Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/pocket_romtool-0.2.2-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
+Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.3/pocket_romtool-0.2.3-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.2-py3-none-any.whl pocket-romtool --demo
+uvx --from ./pocket_romtool-0.2.3-py3-none-any.whl pocket-romtool --demo
 ```
 
 [Crear los paquetes](packaging/README.md)
@@ -63,6 +63,14 @@ Para trabajar con tu colección ejecuta `uv run pocket-romtool`. También puedes
 3. En **Conectar R36** introduce equipo, puerto y usuario. **Diagnóstico SSH** muestra los montajes y las carpetas candidatas. Con **…** elige la raíz **ROMs · SD 1** y, si usas dos tarjetas, **ROMs · SD 2**. Por ejemplo, `/roms` y `/roms2` solo si coinciden con tus montajes. Deben ser carpetas distintas sin anidar. El campo **Recursos** es independiente y opcional. Se conservan los perfiles antiguos y se guarda la segunda ruta al conectar. Si falta una de las tarjetas, deja su campo vacío y usa la que esté disponible como primera raíz.
 4. **SD o USB montado** funciona si el PC ve la biblioteca como directorio. Apaga la consola antes de extraer una tarjeta. Evita montar una partición simultáneamente en los dos equipos. Para una primera carga grande usaría lector de tarjetas. Para mantenimiento incremental usaría SSH. No se implementa MTP.
 5. Antes de escribir, prueba en una copia de un solo sistema, comprueba el espacio disponible, cierra EmulationStation y evita ediciones concurrentes. Si el firmware no permite cerrar el frontend sin perder SSH, trabaja con la tarjeta desmontada de la consola. Al terminar, vuelve a abrir el frontend o expulsa la tarjeta desde el PC.
+
+### Rendimiento por SSH
+
+La barra de estado indica el tiempo de lectura y el método usado. Pasa el puntero por encima para comprobar cada tarjeta. Con **SSH + Python**, la consola recorre los directorios y envía el índice y los metadatos por lotes. Al verificar, calcula SHA-256 en la propia tarjeta. La velocidad depende también de la CPU y la microSD.
+
+Se ejecuta un programa de solo lectura por SSH con Python 3.7 o posterior, sin instalar archivos ni servicios. Si el firmware no lo permite, la aplicación recurre a **SFTP**. Las transferencias y escrituras siguen usando SFTP. Para comparar, cierra la aplicación, ejecuta `POCKET_ROMTOOL_SFTP_ONLY=1 pocket-romtool` y conecta las mismas tarjetas. Inicia de nuevo de forma normal para recuperar la selección automática.
+
+Puedes editar la ficha mientras se descarga la portada. Las últimas 32 vistas previas se conservan en memoria hasta actualizar la biblioteca. Al guardar se actualiza la ficha sin releer las dos tarjetas. Si otra aplicación ha cambiado `gamelist.xml`, actualiza la biblioteca y revisa la ficha antes de repetir la edición.
 
 ### Dos tarjetas y progreso
 

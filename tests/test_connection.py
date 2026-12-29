@@ -67,7 +67,7 @@ class ConnectionTests(unittest.TestCase):
         self.assertNotIn("do not save", w.config_path.read_text())
         self.assertEqual(w.config["last"]["root2"], self.config["root2"])
         self.assertTrue(w.combined)
-        self.assertEqual(w.table.columnCount(), 6)
+        self.assertEqual(w.table.model().columnCount(), 6)
         self.assertEqual(w.card_info("gba/Twin.gba"), "SD 1 + SD 2")
         self.assertEqual(w.states["gba/Twin.gba"], "blocked")
         self.assertEqual(w.preferred("gba/Second.gba")[0].root, self.config["root2"])

@@ -81,6 +81,44 @@ with login() as ssh:
         assert calls.call_count < 10, calls.call_count
         print("SFTP cancel/retry OK, 1100 slots,",calls.call_count,"stat calls")
     assert cards[1].read("gb/Sample 0.state3")==b"test"
+    from pocket.catalog import compare, scan, plan
+    from pocket.storage import Store
+    from pocket import remote
+    from unittest.mock import patch
+    import io
+
+    assert all(c.backend=="SSH + Python" for c in cards)
+    sample=home/"two cards ' ñ"
+    for base in (sample,home/"PC"):
+        d=base/"psx"
+        (d/"Discs").mkdir(parents=True)
+        (d/"Discs"/"Têst.cue").write_text('FILE "Têst.bin" BINARY')
+        (d/"Discs"/"Têst.bin").write_bytes(b"T"*2100000)
+        (d/"images").mkdir()
+        (d/"images"/"box.png").write_bytes(b"pic")
+        (d/"gamelist.xml").write_text("<gameList><game><path>./Discs/Têst.cue</path><image>./images/box.png</image></game></gameList>")
+        (d/"symlink.zip").symlink_to(home/"client")
+        (d/"nested").symlink_to(home/"PC")
+        for i in range(500):
+            (d/f"Game {i}.zip").write_bytes(b"rom")
+    pc=Store(home/"PC")
+    remote_card=Store(sample,ssh)
+    local=scan(pc)
+    with patch.object(remote_card.sftp,"listdir_attr",side_effect=AssertionError), patch.object(remote_card,"open",side_effect=AssertionError):
+        fast=scan(remote_card)
+        assert fast==local and len(fast[0])==501 and not fast[1], fast[1][:10]
+        assert set(compare(local[0],fast[0],pc,remote_card,True).values())=={"equal"}
+        assert plan(pc,remote_card,local[0],fast[0],["psx/Discs/Têst.cue"])==({}, {})
+        (sample/"psx/Game 5.zip").write_bytes(b"bad")
+        assert compare(local[0],fast[0],pc,remote_card,True)["psx/Game 5.zip"]=="conflict"
+    assert remote_card.backend=="SSH + Python"
+    remote_card.put("psx/Extra.zip",io.BytesIO(b"X"*1200000))
+    assert remote_card.read("psx/Extra.zip")==b"X"*1200000
+    with patch.object(remote,"records",side_effect=remote.Unavailable):
+        assert scan(remote_card)==scan(Store(sample))
+    assert remote_card.backend=="SFTP"
+    remote_card.close()
+    print("Remote Linux: 501 titles, batched hashes, conflict, upload and SFTP fallback OK")
     for c in cards:
         c.close()
 original=trust.pins().read_bytes()

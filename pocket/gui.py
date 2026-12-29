@@ -3,9 +3,11 @@
 import json
 import sys
 import tempfile
+from collections import OrderedDict
 from pathlib import Path
+from time import monotonic
 
-from PySide6.QtCore import QStandardPaths, Qt, QTimer
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QStandardPaths, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -17,8 +19,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QPlainTextEdit,
     QScrollArea,
-    QTableWidget,
-    QTableWidgetItem,
+    QTableView,
 )
 
 from . import i18n, panels
@@ -29,6 +30,7 @@ from .catalog import (
     export,
     image_bytes,
     plan,
+    sort_key,
 )
 from .catalog import label as system_label
 from .custom import assets, install, prepare, theme_files
@@ -64,6 +66,78 @@ def size(n):
         n /= 1024
 
 
+class LibraryRows(QAbstractTableModel):
+    """Keep row keys only. Format visible cells on demand."""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.window = window
+        self.paths = []
+        self.columns = 5
+        self.titles = [
+            tr("  TÍTULO"),
+            tr("SISTEMA"),
+            tr("ESTADO"),
+            tr("NOTA"),
+            tr("FALTA"),
+            "SD",
+        ]
+
+    def replace(self, paths, combined):
+        self.beginResetModel()
+        self.paths = paths
+        self.columns = 6 if combined else 5
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.paths)
+
+    def columnCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else self.columns
+
+    def headerData(self, section, orientation, role):
+        if role == Qt.DisplayRole and orientation == Qt.Horizontal:
+            return self.titles[section]
+
+    def data(self, index, role):
+        if not index.isValid() or role not in (
+            Qt.DisplayRole,
+            Qt.ForegroundRole,
+            Qt.ToolTipRole,
+        ):
+            return None
+        w = self.window
+        path = self.paths[index.row()]
+        col = index.column()
+        r = w.preferred(path)[1]
+        if role == Qt.ToolTipRole:
+            if col == 4:
+                return ", ".join(FIELDS[k] for k in r.missing) or tr("Completa")
+            return path
+        if role == Qt.ForegroundRole:
+            if col == 0:
+                return None
+            if col == 2:
+                return QColor(COLORS[w.states[path]])
+            if col == 4:
+                return QColor("#ffbc84" if r.missing else "#a5ed8f")
+            return QColor({1: "#9aa9bc", 3: "#f7cf71", 5: "#8bbaff"}[col])
+        if col == 0:
+            return " " + r.name
+        if col == 1:
+            return r.system.upper()
+        if col == 2:
+            return STATES[w.states[path]]
+        if col == 3:
+            try:
+                return f"{float(r.data.get('rating', '')) * 10:.1f}"
+            except ValueError:
+                return "·"
+        if col == 4:
+            return " ".join(FIELDS[k][0] for k in r.missing) or "✓"
+        return w.card_info(path).replace("SD ", "").replace(" + ", "+")
+
+
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -75,6 +149,10 @@ class Window(QMainWindow):
         self.left, self.right, self.states, self.errors = {}, {}, {}, []
         self.cards, self.views = [], []
         self.resources = None
+        self.cover_cache = OrderedDict()
+        self.preview_store = None
+        self.editor = None
+        self.visible = []
         self.system = None
         self.busy = False
         self.config_path = (
@@ -97,7 +175,7 @@ class Window(QMainWindow):
         switch = button("EN" if i18n.LANG == "es" else "ES", self.language)
         switch.setFixedWidth(44)
         s.addWidget(row(label("▣  Pocket", "brand"), None, switch))
-        s.addWidget(label(" R O M T O O L    /   0.2.2", "caps"))
+        s.addWidget(label(" R O M T O O L    /   0.2.3", "caps"))
         s.addSpacing(2)
         self.open_button = button(tr("＋  Abrir carpeta PC"), self.open_pc)
         s.addWidget(self.open_button)
@@ -157,10 +235,9 @@ class Window(QMainWindow):
             control.currentIndexChanged.connect(self.render)
         self.query.textChanged.connect(self.render)
         c.addWidget(row(self.query, self.filter, self.pending))
-        self.table = t = QTableWidget(0, 5)
-        t.setHorizontalHeaderLabels(
-            [tr("  TÍTULO"), tr("SISTEMA"), tr("ESTADO"), tr("NOTA"), tr("FALTA")]
-        )
+        self.table = t = QTableView()
+        self.library_rows = LibraryRows(self)
+        t.setModel(self.library_rows)
         t.setSelectionBehavior(QAbstractItemView.SelectRows)
         t.setSelectionMode(QAbstractItemView.ExtendedSelection)
         t.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -174,7 +251,7 @@ class Window(QMainWindow):
             if i:
                 t.setColumnWidth(i, width)
         t.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        t.itemSelectionChanged.connect(self.selection)
+        t.selectionModel().selectionChanged.connect(self.selection)
         t.doubleClicked.connect(lambda _: self.edit())
         c.addWidget(t, 1)
         self.bottom = label(
@@ -246,6 +323,7 @@ class Window(QMainWindow):
         )
         w.system = self.system
         w.resources = self.resources
+        w.preview_store = self.preview_store
         w.set_cards(self.cards, self.card.currentIndex())
         self.ssh = self.temp = None
         if w.temp:
@@ -397,6 +475,7 @@ class Window(QMainWindow):
             if self.ssh:
                 self.ssh.close()
             self.ssh = self.device = self.visual = self.resources = None
+            self.preview_store = None
             self.set_cards([])
             self.refresh()
             return
@@ -502,11 +581,23 @@ class Window(QMainWindow):
             self.status.setText(tr("●  Demo temporal"))
         cards = self.cards or ([self.device] if self.device else [])
         self.status.setToolTip("\n".join(s.root for s in [self.pc, *cards] if s))
+        started = monotonic()
+        self.cover_cache.clear()
         self.left, self.right, self.states, self.errors, self.views = {}, {}, {}, [], []
         self.render()
 
         def ready(result):
             self.left, self.views = result
+            if self.ssh:
+                mode = (
+                    "SSH + Python"
+                    if all(c.backend == "SSH + Python" for c in cards)
+                    else "SFTP"
+                )
+                self.status.setText(f"●  {mode} · {monotonic() - started:.1f} s")
+                self.status.setToolTip(
+                    "\n".join(f"{c.root} · {c.backend}" for c in cards)
+                )
             self.choose_card()
 
         self.work(
@@ -553,7 +644,7 @@ class Window(QMainWindow):
             if p in rows:
                 return store, rows[p]
 
-    def render(self, *_):
+    def render(self, *_, focus=None):
         query = self.query.text().casefold()
         state = self.filter.currentIndex()
         pending = self.pending.currentIndex()
@@ -572,52 +663,9 @@ class Window(QMainWindow):
                 continue
             self.visible.append(p)
         t = self.table
-        t.blockSignals(True)
-        t.setUpdatesEnabled(False)
-        t.clearContents()
-        t.setRowCount(len(self.visible))
-        t.setColumnCount(6 if self.combined else 5)
+        self.library_rows.replace(self.visible, self.combined)
         if self.combined:
-            t.setHorizontalHeaderItem(5, QTableWidgetItem("SD"))
             t.setColumnWidth(5, 54)
-        for i, p in enumerate(self.visible):
-            r = self.preferred(p)[1]
-            st = self.states[p]
-            try:
-                score = f"{float(r.data.get('rating', '')) * 10:.1f}"
-            except ValueError:
-                score = "·"
-            gaps = " ".join(FIELDS[k][0] for k in r.missing)
-            for j, value in enumerate(
-                [" " + r.name, r.system.upper(), STATES[st], score, gaps or "✓"]
-                + (
-                    [self.card_info(p).replace("SD ", "").replace(" + ", "+")]
-                    if self.combined
-                    else []
-                )
-            ):
-                cell = QTableWidgetItem(value)
-                if j:
-                    cell.setForeground(
-                        QColor(
-                            [
-                                "",
-                                "#9aa9bc",
-                                COLORS[st],
-                                "#f7cf71",
-                                "#ffbc84" if gaps else "#a5ed8f",
-                                "#8bbaff",
-                            ][j]
-                        )
-                    )
-                cell.setToolTip(
-                    p
-                    if j != 4
-                    else ", ".join(FIELDS[k] for k in r.missing) or tr("Completa")
-                )
-                t.setItem(i, j, cell)
-        t.setUpdatesEnabled(True)
-        t.blockSignals(False)
         self.title.setText(
             system_label(self.system) if self.system else tr("Biblioteca")
         )
@@ -629,8 +677,9 @@ class Window(QMainWindow):
         if self.combined:
             self.stats.setText(self.stats.text() + tr(" · Elige una SD para copiar"))
         if self.visible:
-            t.selectRow(0)
-        self.selection()
+            t.selectRow(self.visible.index(focus) if focus in self.visible else 0)
+        else:
+            self.selection()
 
     def selected(self):
         return [
@@ -639,7 +688,7 @@ class Window(QMainWindow):
             if x.row() < len(self.visible)
         ]
 
-    def selection(self):
+    def selection(self, *_):
         paths = self.selected()
         self.bottom.setText(
             tr(
@@ -697,31 +746,63 @@ class Window(QMainWindow):
         if not rel:
             return
         # A separate SFTP channel keeps selection responsive on Wi-Fi.
-        self.preview_key = (st, r.path)
+        key = (st, rel)
+        if key in self.cover_cache:
+            self.cover_cache.move_to_end(key)
+            image(self.cover, self.cover_cache[key], 210, 192)
+            return
         if getattr(self, "art_job", None) and self.art_job.isRunning():
             self.timer.start(180)
             return
         ssh = self.ssh if st.sftp else None
 
         def read(_):
-            tmp = Store(st.root, ssh) if ssh else st
+            if not ssh:
+                return image_bytes(st.read(rel), 480)
+            # Only one art job runs at a time. Reuse its dedicated channel,
+            # never the channel that edits the current card.
+            tmp = self.preview_store
+            if tmp and (tmp.ssh is not ssh or tmp.root != st.root):
+                tmp.close()
+                self.preview_store = tmp = None
+            if not tmp:
+                self.preview_store = tmp = Store(st.root, ssh)
             try:
                 return image_bytes(tmp.read(rel), 480)
-            finally:
-                if ssh:
-                    tmp.close()
+            except Exception:
+                self.preview_store = None
+                tmp.close()
+                raise
 
         def show(data):
-            if self.selected() and self.preferred(self.selected()[0]) == (st, r):
+            if not self.selected():
+                return
+            current, game = self.preferred(self.selected()[0])
+            if (
+                current is not st
+                or game is not r
+                or rel != (r.art.get("image") or r.art.get("thumbnail"))
+            ):
+                return
+            if data:
+                self.cover_cache[key] = data
+                if len(self.cover_cache) > 32:
+                    self.cover_cache.popitem(last=False)
                 image(self.cover, data, 210, 192)
+            else:
+                self.cover.setText(tr("No se pudo leer"))
+            editor = self.editor
+            if editor and editor.game is r and not editor.pics:
+                if data:
+                    image(editor.art, data, 140, 155)
+                else:
+                    editor.art.setText(tr("No se pudo leer"))
 
         if getattr(self, "art_job", None):
             self.art_job.deleteLater()
         self.art_job = Job(read, self)
         self.art_job.result.connect(show)
-        self.art_job.failure.connect(
-            lambda _: self.cover.setText(tr("No se pudo leer"))
-        )
+        self.art_job.failure.connect(lambda _: show(None))
         self.art_job.start()
 
     def report(self, title, text):
@@ -817,10 +898,15 @@ class Window(QMainWindow):
                     tr("Copiando"),
                     lambda step: execute(a, b, ops, step),
                     lambda _: self.refresh(),
+                    activity=True,
                 )
 
         self.work(
-            tr("Preparando plan"), lambda _: plan(a, b, left, right, paths), review
+            tr("Preparando plan"),
+            lambda step: plan(a, b, left, right, paths, progress=step),
+            review,
+            activity=True,
+            cancellable=True,
         )
 
     def edit(self):
@@ -832,32 +918,68 @@ class Window(QMainWindow):
         if game.issue:
             return warn(self, game.issue)
 
-        def open_editor(payload):
-            art, xml = payload
-            dlg = Editor(self, game, art)
-            dlg.setWindowTitle(
-                tr("Editar en ") + ("PC" if store == self.pc else "R36 · " + store.root)
+        rel = game.art.get("image") or game.art.get("thumbnail")
+        art = self.cover_cache.get((store, rel))
+        dlg = self.editor = Editor(self, game, art)
+        dlg.setWindowTitle(
+            tr("Editar en ") + ("PC" if store == self.pc else "R36 · " + store.root)
+        )
+        if rel and not art:
+            dlg.art.setText(tr("Cargando portada…"))
+            self.timer.start(0)
+        try:
+            if not dlg.exec():
+                return
+            changes = [(game.path, dlg.values(), dlg.pics)]
+        except ValueError as exc:
+            return warn(self, exc)
+        finally:
+            self.editor = None
+            dlg.deleteLater()
+
+        def save(step):
+            step(game.system + "/gamelist.xml")
+            committed = {}
+            apply_metadata(
+                store,
+                game.system,
+                changes,
+                True,
+                expected_sha=game.xml_hash,
+                committed=committed,
             )
-            if dlg.exec():
-                values = dlg.values()
-                changes = [(game.path, values, dlg.pics)]
-                self.work(
-                    tr("Guardando"),
-                    lambda _: apply_metadata(
-                        store, game.system, changes, True, expected=xml
+            return committed
+
+        def saved(committed):
+            if "digest" not in committed:
+                return
+            changes = committed[game.path]
+            renamed = "name" in changes and game.name != changes["name"]
+            game.data.update(changes)
+            for k in ("image", "thumbnail"):
+                if k in changes:
+                    game.art[k] = game.system + "/" + changes[k].removeprefix("./")
+            library = self.left if store is self.pc else self.right
+            for other in library.values():
+                if other.system == game.system:
+                    other.xml_hash = committed["digest"]
+            if renamed:
+                self.resort_views()
+            self.render(focus=game.path)
+
+        self.work(tr("Guardando"), save, saved, activity=True)
+
+    def resort_views(self):
+        for view in self.views:
+            view.states = dict(
+                sorted(
+                    view.states.items(),
+                    key=lambda item: sort_key(
+                        self.left.get(item[0]) or view.rows[item[0]]
                     ),
-                    lambda _: self.refresh(),
                 )
-
-        def read(_):
-            art = (
-                image_bytes(store.read(game.art["image"]))
-                if game.art.get("image")
-                else None
             )
-            return art, store.optional(game.system + "/gamelist.xml")
-
-        self.work(tr("Ficha"), read, open_editor)
+        self.states = self.views[max(0, self.card.currentIndex())].states
 
     def backups(self):
         stores = {

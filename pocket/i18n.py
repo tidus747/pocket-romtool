@@ -26,6 +26,9 @@ def tr(message):
 
 
 ENGLISH = {
+    "Cargando portada…": "Loading cover…",
+    "Índice SSH · {} entradas": "SSH index · {} entries",
+    "Continuando por SFTP…": "Continuing over SFTP…",
     "Preparando lectura…": "Preparing to scan…",
     "Lectura incompleta. Pulsa Actualizar para reintentar.": "Scan incomplete. Click Refresh to try again.",
     "Relacionando juegos · {} de {}": "Matching games · {} of {}",

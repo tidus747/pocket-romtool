@@ -7,6 +7,7 @@
 | 0.2.0-1 | Paquete Debian 13, wheel y pruebas de instalación en un contenedor. | Debian 13 package, wheel and container installation tests. |
 | 0.2.1 | Doble SD, verificación SSH en la app y progreso de lectura. | Dual cards, in-app SSH fingerprint checks and scan progress. |
 | 0.2.2 | Progreso y cancelación al leer partidas, lectura SFTP por lotes y tabla bajo demanda. | Save scan progress and cancellation, batched SFTP reads and on-demand table rendering. |
+| 0.2.3 | Índice y verificación en la consola Linux, portadas en segundo plano y edición sin volver a leer las tarjetas. | On-device Linux scanning and verification, background cover loading and editing without rescanning the cards. |
 | 0.3 | Validar R36 Plus por firmware, rutas, splash activo, audio, controles Wi-Fi, menús y restauración tras reinicio. | Verify R36 Plus firmware layouts, active splash, audio, Wi-Fi controls, menus and restore after reboot. |
 | 0.4 | Caché incremental, progreso por bytes y reanudación. | Incremental cache, byte-level progress and resumable transfers. |
 | 0.5 | Más fuentes de metadatos, perfiles para otros emuladores y compatibilidad por núcleo. | More metadata providers, standalone emulator profiles and core compatibility. |

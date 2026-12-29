@@ -1,4 +1,4 @@
-# Pocket ROMtool 0.2.2
+# Pocket ROMtool 0.2.3
 
 [Español](README.md) · [Website](https://tidus747.github.io/pocket-romtool/en.html) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
 
@@ -10,26 +10,26 @@ Compare a Linux PC library with an EmulationStation handheld over SSH/SFTP or mo
 
 ### Debian 13
 
-[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/pocket-romtool_0.2.2-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.2)
+[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.3/pocket-romtool_0.2.3-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.3/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.3)
 
 Save both files to the same folder on your PC. From that folder run the check first. Continue only if it reports OK for the .deb.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.2-1_all.deb
+sudo apt install ./pocket-romtool_0.2.3-1_all.deb
 pocket-romtool --lang en --demo
 ```
 
-Upgrading from 0.2.1? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.1) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.1-1_all.deb`.
+Upgrading from 0.2.2? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.2) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.2-1_all.deb`.
 
 APT installs the system dependencies. Open **Pocket ROMtool** from the Games menu or run `pocket-romtool` as a regular user. The desktop entry includes a demo action. For optional audio preview install `ffmpeg`. Remove with `sudo apt remove pocket-romtool`. User settings and backups stay in your home directory.
 
 ### Other Linux desktops
 
-Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.2/pocket_romtool-0.2.2-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
+Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.3/pocket_romtool-0.2.3-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.2-py3-none-any.whl pocket-romtool --lang en --demo
+uvx --from ./pocket_romtool-0.2.3-py3-none-any.whl pocket-romtool --lang en --demo
 ```
 
 [Build packages](packaging/README.md)
@@ -47,6 +47,14 @@ uv run pocket-romtool --lang en --demo
 The demo uses temporary folders with 14 fictional titles, example saves and one deliberate conflict. Select *Black Orbit* and review a PC-to-device copy. Use *Alpine Shift* to try a slot backup. Close the app to discard demo data. Exported files remain where you saved them.
 
 Remove `--demo` for real libraries. Click **ES / EN** to switch languages. Outside demo mode your choice is stored under `$XDG_CONFIG_HOME/pocket-romtool/language` (normally in `~/.config`). CLI flags and structured fields stay the same across languages.
+
+## SSH performance
+
+The status bar shows scan time and method. Hover over it for a breakdown by card. With **SSH + Python**, the handheld scans directories and sends the index and metadata in batches. It computes SHA-256 hashes locally during verification. CPU and microSD speed still matter.
+
+The app runs a read-only program over SSH with Python 3.7 or later. It installs no files or services. Unsupported firmware falls back to **SFTP**. File transfers and writes still use SFTP. To compare times, close the app, run `POCKET_ROMTOOL_SFTP_ONLY=1 pocket-romtool` and reconnect the same cards. Start normally to restore automatic selection.
+
+Edit details while the cover downloads. Up to 32 previews stay in memory until a library refresh. Saving updates the entry without rescanning the cards. If another application has changed `gamelist.xml`, refresh the library and review the entry before editing again.
 
 ## Two cards and progress
 

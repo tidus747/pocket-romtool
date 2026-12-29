@@ -113,6 +113,7 @@ class Game:
     art: dict = field(default_factory=dict)
     parts: dict = field(default_factory=dict)
     issue: str = ""
+    xml_hash: str | None = field(default=None, compare=False, repr=False)
 
     @property
     def system(self):
@@ -203,6 +204,23 @@ def sort_key(game):
 
 
 def scan(store, systems=None, progress=None):
+    if getattr(store, "fast", False):
+        from .remote import Unavailable, inventory
+
+        try:
+            snapshot = inventory(store, systems, SKIP, progress)
+        except Unavailable:
+            store.fast = False
+            store.backend = "SFTP"
+            if progress:
+                progress(tr("Continuando por SFTP…"))
+        else:
+            store.backend = "SSH + Python"
+            return _scan(snapshot, systems, progress)
+    return _scan(store, systems, progress)
+
+
+def _scan(store, systems, progress):
     rows = {}
     errors = []
     folders = [
@@ -231,8 +249,11 @@ def scan(store, systems=None, progress=None):
             errors.append(f"{system}: {exc}")
             continue
         broken = ""
+        version = None
         try:
-            nodes = index(parse(store.optional(system + "/gamelist.xml")))
+            raw = store.optional(system + "/gamelist.xml")
+            version = hashlib.sha256(raw).hexdigest() if raw is not None else None
+            nodes = index(parse(raw))
         except (ET.ParseError, ValueError, OSError, LookupError) as exc:
             broken = f"{system}/gamelist.xml: {exc}"
             errors.append(broken)
@@ -255,6 +276,7 @@ def scan(store, systems=None, progress=None):
                 {},
                 parts,
                 tr("Conjunto incompleto") if bad else broken,
+                version,
             )
             for k in MEDIA:
                 if not data.get(k):
@@ -263,6 +285,7 @@ def scan(store, systems=None, progress=None):
                     rel = system + "/" + relative(data[k])
                     parent = rel.rsplit("/", 1)[0]
                     if parent not in listings:
+                        listings[parent] = set()
                         listings[parent] = {
                             n
                             for n, m, s in store.entries(parent)
@@ -288,17 +311,41 @@ def scan(store, systems=None, progress=None):
     return dict(sorted(rows.items(), key=lambda item: sort_key(item[1]))), errors
 
 
-def compare(left, right, a, b, verify=False, progress=None):
-    result = {}
+def _matching_hashes(a, b, left, right, paths, progress):
+    """Reuse only results from this comparison or preflight."""
+    checks = []
+    for store in (a, b):
+        if not getattr(store, "fast", False):
+            checks.append({})
+            continue
+        parts = (
+            part
+            for path in paths
+            if (x := left.get(path))
+            and not x.issue
+            and (y := right.get(path))
+            and not y.issue
+            and x.parts == y.parts
+            for part in x.parts
+        )
+        checks.append(store.hashes(parts, progress))
 
-    def same_content(part):
-        if not progress:
-            return a.digest(part) == b.digest(part)
+    def digest(store, cache, path):
+        if path in cache:
+            return cache[path]
 
         def report(total):
-            progress(f"SHA-256 · {part} · {total // CHUNK} MiB")
+            progress(f"SHA-256 · {path} · {total // CHUNK} MiB")
 
-        return a.digest(part, report) == b.digest(part, report)
+        return store.digest(path, report) if progress else store.digest(path)
+
+    return lambda path: digest(a, checks[0], path) == digest(b, checks[1], path)
+
+
+def compare(left, right, a, b, verify=False, progress=None):
+    result = {}
+    if verify:
+        same_content = _matching_hashes(a, b, left, right, left, progress)
 
     paths = sorted(
         left.keys() | right.keys(),
@@ -387,11 +434,23 @@ def image_bytes(raw, width=900, fmt="PNG", target=None):
         return output.getvalue()
 
 
-def apply_metadata(store, system, changes, replace=False, expected=...):
+def apply_metadata(
+    store,
+    system,
+    changes,
+    replace=False,
+    expected=...,
+    *,
+    expected_sha=...,
+    committed=None,
+):
     """One gamelist commit per system. Unrelated elements, folders and attributes survive."""
     xml = system + "/gamelist.xml"
     old = store.optional(xml)
-    if expected is not ... and expected != old:
+    digest = hashlib.sha256(old).hexdigest() if old is not None else None
+    if (expected is not ... and expected != old) or (
+        expected_sha is not ... and digest != expected_sha
+    ):
         raise ValueError(
             tr("La lista cambió durante la edición. Actualiza la biblioteca.")
         )
@@ -429,15 +488,19 @@ def apply_metadata(store, system, changes, replace=False, expected=...):
             if element is None:
                 element = ET.SubElement(node, key)
             element.text = str(val)
+            if committed is not None:
+                committed.setdefault(path, {})[key] = str(val)
             changed += 1
     if changed:
         data = ET.tostring(doc, encoding="utf-8", xml_declaration=True)
         parse(data)
         store.edit(xml, old, data)
+        if committed is not None:
+            committed["digest"] = hashlib.sha256(data).hexdigest()
     return changed
 
 
-def plan(source, target, rows, other, paths, metadata=True):
+def plan(source, target, rows, other, paths, metadata=True, progress=None):
     """Build only additive operations. Refuse conflicts and partial sets."""
     if source.identity == target.identity or (
         not source.sftp
@@ -450,7 +513,11 @@ def plan(source, target, rows, other, paths, metadata=True):
         raise ValueError(tr("Elige dos bibliotecas independientes"))
     files = {}
     edits = {}
-    for path in paths:
+    paths = list(paths)
+    same_content = _matching_hashes(source, target, rows, other, paths, progress)
+    for n, path in enumerate(paths, 1):
+        if progress:
+            progress(f"{n}/{len(paths)} · {path}")
         game = rows.get(path)
         if not game or game.issue:
             raise ValueError(tr("No se puede copiar {}").format(path))
@@ -459,7 +526,7 @@ def plan(source, target, rows, other, paths, metadata=True):
             if (
                 dest.issue
                 or game.parts != dest.parts
-                or any(source.digest(p) != target.digest(p) for p in game.parts)
+                or any(not same_content(p) for p in game.parts)
             ):
                 raise ValueError(tr("Conflicto: ") + path)
         else:
@@ -504,7 +571,7 @@ def execute(source, target, operations, progress=lambda _: None):
         progress(path)
         if source.stat(path).st_size != size:
             raise ValueError(tr("Tamaño modificado: ") + path)
-        with source.open(path) as f:
+        with source.open(path, read_ahead=True) as f:
             target.put(path, f)
     for system, items in edits.items():
         progress(system + "/gamelist.xml")

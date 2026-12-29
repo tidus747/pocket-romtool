@@ -467,6 +467,7 @@ class Editor(Dialog):
         self.pics = {}
         self.layout_.addWidget(label(game.path, "sub"))
         self.art = label()
+        self.art.setFixedHeight(155)
         image(self.art, art, 140, 155)
         self.layout_.addWidget(self.art)
         self.layout_.addWidget(
@@ -540,11 +541,19 @@ class Editor(Dialog):
                 )
             ):
                 self.parent().work(
-                    tr("Portada"), lambda _: download(url), self.show_pic, self
+                    tr("Portada"),
+                    lambda _: download(url),
+                    self.show_pic,
+                    self,
+                    activity=True,
                 )
 
         self.parent().work(
-            provider, lambda _: lookup(self.game, provider), results, self
+            provider,
+            lambda _: lookup(self.game, provider),
+            results,
+            self,
+            activity=True,
         )
 
     def values(self):

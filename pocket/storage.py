@@ -86,6 +86,7 @@ done
 for dir in /roms /roms2 /storage/roms /userdata/roms; do
   for d in ports tools bgmusic music launchimages splash; do test ! -d "$dir/$d" || ls -ld "$dir/$d"; done
 done
+python3 -I -S -B -V 2>/dev/null
 for tool in rsync ssh nmcli nmtui connmanctl; do command -v "$tool"; done"""
     _, out, _err = ssh.exec_command(command, timeout=12)
     return out.read(65536).decode(errors="replace").replace("\0", "")
@@ -118,7 +119,10 @@ def publish_local(src, dst):
 
 class Store:
     def __init__(self, root, ssh=None):
+        self.ssh = ssh
         self.sftp = None
+        self.fast = bool(ssh and os.getenv("POCKET_ROMTOOL_SFTP_ONLY") != "1")
+        self.backend = "SFTP" if ssh else "Local"
         if not root or not str(root).strip():
             raise ValueError(tr("Elige la carpeta de ROMs"))
         if ssh:
@@ -213,19 +217,60 @@ class Store:
             if reader is not None:
                 reader.close()
 
-    def open(self, rel, mode="rb"):
+    def open(self, rel, mode="rb", *, read_ahead=False):
         path = self.path(rel)
-        return (self.sftp.open if self.sftp else open)(path, mode)
+        f = (self.sftp.open if self.sftp else open)(path, mode)
+        if self.sftp and read_ahead:
+            try:
+                f.prefetch(max_concurrent_requests=16)
+            except Exception:
+                f.close()
+                raise
+        return f
 
     def read(self, rel, limit=24 * CHUNK):
         with self.open(rel) as f:
+            if self.sftp:
+                size = f.stat().st_size
+                if size is not None and 65536 < size <= limit:
+                    f.prefetch(file_size=size, max_concurrent_requests=16)
             data = f.read(limit + 1)
             if len(data) > limit:
                 raise ValueError(tr("Demasiado grande: {}").format(rel))
             return data
 
+    def hashes(self, paths, progress=None):
+        """One SSH request per batch. Do not retain hashes between operations."""
+        from .remote import Unavailable, checksums
+
+        paths = list(dict.fromkeys(paths))
+        if self.fast and paths:
+            try:
+                result = checksums(self, paths, progress)
+                self.backend = "SSH + Python"
+                return result
+            except Unavailable:
+                self.fast = False
+                self.backend = "SFTP"
+                if progress:
+                    progress(tr("Continuando por SFTP…"))
+        result = {}
+        for i, path in enumerate(paths, 1):
+
+            def report(total, p=path, n=i):
+                if progress:
+                    progress(f"SHA-256 · {n}/{len(paths)} · {p} · {total // CHUNK} MiB")
+
+            result[path] = self.digest(path, report)
+        return result
+
+    def verified_digest(self, rel, size):
+        if self.fast and size >= CHUNK:
+            return self.hashes([rel])[rel]
+        return self.digest(rel)
+
     def digest(self, rel, progress=None):
-        with self.open(rel) as f:
+        with self.open(rel, read_ahead=progress is None) as f:
             return stream_hash(f, progress=progress)
 
     def optional(self, rel):
@@ -257,12 +302,15 @@ class Store:
         try:
             if (
                 expected_digest is not None and checksum != expected_digest
-            ) or self.digest(tmp) != checksum:
+            ) or self.verified_digest(tmp, self.stat(tmp).st_size) != checksum:
                 raise IOError(tr("Verificación SHA-256 fallida"))
             if previous is None and previous_digest is None:
                 (self.sftp.rename if self.sftp else publish_local)(temp, dst)
             else:
-                if self.digest(rel) != (
+                if self.verified_digest(
+                    rel,
+                    len(previous) if previous is not None else self.stat(rel).st_size,
+                ) != (
                     previous_digest
                     if previous_digest is not None
                     else hashlib.sha256(previous).hexdigest()

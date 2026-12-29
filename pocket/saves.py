@@ -171,9 +171,9 @@ def snapshot(store, item):
         before = store.stat(path)
         if not before.st_size:
             raise ValueError("Empty save: " + path)
-        with store.open(path) as f:
+        with store.open(path, read_ahead=True) as f:
             digest = local.put(path, f)
-        if store.digest(path) != digest:
+        if store.verified_digest(path, before.st_size) != digest:
             raise ValueError("Changed during backup: " + path)
         meta["files"][path] = digest
         if path == item.path:
