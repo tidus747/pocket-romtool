@@ -16,7 +16,7 @@ pocket-romtool = "pocket.cli:main"
 romtool = "pocket.cli:main"
 
 [tool.setuptools]
-packages = ["pocket"]
+packages = ["pocket", "pocket.scripts"]
 
 [tool.setuptools.package-data]
-pocket = ["scripts/*.sh"]
+"pocket.scripts" = ["*.sh"]
