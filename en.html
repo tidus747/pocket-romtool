@@ -20,7 +20,7 @@
 <div class="kicker"><i></i> V.0.2.0 &nbsp; / &nbsp; LINUX &nbsp; / &nbsp; GPLv3</div>
 <h1>Your ROMs,<br><em>in order.</em></h1>
 <p>Compare your PC and handheld, fill in missing covers and back up your saves. Pick your games and your starting point.</p>
-<div class="actions"><a class="cta" href="#instalar">Try on Linux <span>↓</span></a><a class="secondary" href="#biblioteca">See the app</a></div>
+<div class="actions"><a class="cta" href="#instalar">Download for Linux <span>↓</span></a><a class="secondary" href="#biblioteca">See the app</a></div>
 <small>SSH and SFTP &nbsp; · &nbsp; Mounted SD or USB &nbsp; · &nbsp; EmulationStation</small>
 </div>
 <div class="showcase">
@@ -59,11 +59,11 @@
 <section id="instalar" class="install"><div class="wrap split">
 <div><div class="kicker">02 &nbsp; / &nbsp; INSTALL</div><h2>Try the<br>demo first.</h2>
 <p>Try 14 fictional games, sample save slots and a deliberate conflict in temporary folders. Leave your card in the handheld.</p>
-<p>You need Git, <a href="https://docs.astral.sh/uv/">uv</a> and a Linux desktop. <a href="https://github.com/tidus747/pocket-romtool/blob/main/README.en.md">Full guide →</a></p></div>
+<div class="actions"><a class="cta" href="https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/pocket-romtool_0.2.0-1_all.deb">Download .deb <span>↓</span></a><a class="secondary" href="https://github.com/tidus747/pocket-romtool/releases/download/v0.2.0/SHA256SUMS">SHA256</a></div>
+<p>Debian 13 · Open a terminal in your download folder.<br><a href="https://github.com/tidus747/pocket-romtool/blob/main/README.en.md#start-on-linux">Other Linux desktops →</a></p></div>
 <div class="terminal"><div><span>● ● ● &nbsp; &nbsp; bash</span><button id="copy">Copy</button></div>
-<pre><code id="commands">git clone https://github.com/tidus747/pocket-romtool.git
-cd pocket-romtool
-uv run pocket-romtool --lang en --demo</code></pre>
+<pre><code id="commands">sudo apt install ./pocket-romtool_0.2.0-1_all.deb
+pocket-romtool --lang en --demo</code></pre>
 <small>To open your library, remove <strong>--demo</strong>.</small></div>
 </div></section>
 <section id="colabora" class="wrap split community">
