@@ -280,7 +280,12 @@ args=(--host 127.0.0.1 --port 49352 --user "$(id -un)" --key "$S/client")
 printf 'original' > "$S/card/psx/Example.state3"
 printf 'preview' > "$S/card/psx/Example.state3.png"
 romtool save-backup "$S/card" "${args[@]}" --apply
-key=$(romtool save-history "$S/card" "${args[@]}" | python3 -c "import json,sys; print(next(iter(json.load(sys.stdin))))")
+# Other fixtures also back up this card. Never select by timestamp or row position.
+key=$(romtool save-history "$S/card" "${args[@]}" | python3 -c '
+import json, sys
+key, = [k for k, item in json.load(sys.stdin).items() if item["path"] == "psx/Example.state3"]
+print(key)
+')
 printf 'now' > "$S/card/psx/Example.state3"
 romtool save-restore "$S/card" "${args[@]}" --id "$key" --apply
 test "$(cat "$S/card/psx/Example.state3")" = original
