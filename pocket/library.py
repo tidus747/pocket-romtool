@@ -40,6 +40,8 @@ PRAGMA user_version=1;
 class Snapshot:
     key: str
     root: str
+    device_id: str = ""
+    card_id: str = ""
 
 
 def key(store):
@@ -138,6 +140,9 @@ class Library:
                 db.executescript(SCHEMA)
             elif version != 1:
                 raise sqlite3.DatabaseError("Unsupported library version")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, sources TEXT, checked INTEGER)"
+            )
             yield db
 
     @staticmethod
@@ -220,6 +225,11 @@ class Library:
             self.warning = str(exc)
             return read_libraries(pc, cards, verify, step, systems)
         sources = [[key(s), s.root] if s else None for s in [pc, *cards]]
+        # Keep the original session readable by older releases on downgrade.
+        portable = [
+            [key(s), s.root, s.device_id, s.card_id] if s else None
+            for s in [pc, *cards]
+        ]
         date = int(time.time())
         try:
             with self.connect() as db, db:
@@ -258,20 +268,40 @@ class Library:
                     "INSERT OR REPLACE INTO session VALUES(1,?,?)",
                     (json.dumps(sources), date),
                 )
+                if cards and cards[0].device_id:
+                    db.execute(
+                        "INSERT OR REPLACE INTO devices VALUES(?,?,?)",
+                        (cards[0].device_id, json.dumps(portable), date),
+                    )
                 step(tr("Guardando índice · {}").format("SQLite"))
         except sqlite3.Error as exc:
             self.warning = str(exc)
         return result
 
-    def restore(self, scope, step):
+    def restore(self, scope, step, device_id=None):
         """Load the last workspace without probing mounts or opening SSH."""
         if not self.path.is_file():
             return None
         with self.connect() as db:
             db.execute("BEGIN")
-            row = db.execute(
-                "SELECT sources,checked FROM session WHERE id=1"
-            ).fetchone()
+            if device_id:
+                row = db.execute(
+                    "SELECT sources,checked FROM devices WHERE id=?", (device_id,)
+                ).fetchone()
+            else:
+                row = db.execute(
+                    "SELECT sources,checked FROM session WHERE id=1"
+                ).fetchone()
+                if row:
+                    # Recover the registered label only for the exact last session.
+                    for data, stamp in db.execute(
+                        "SELECT sources,checked FROM devices WHERE checked=?", (row[1],)
+                    ):
+                        if [
+                            s[:2] if s else None for s in json.loads(data)
+                        ] == json.loads(row[0]):
+                            row = (data, stamp)
+                            break
             if not row:
                 return None
             pc, *cards = [

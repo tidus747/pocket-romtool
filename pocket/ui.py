@@ -423,8 +423,10 @@ class Connection(Dialog):
         form.setVerticalSpacing(3)
         self.layout_.addLayout(form)
         profiles = parent.config.get("profiles", {})
+        self.loaded = config
         self.profiles = QComboBox()
         self.profiles.addItems([tr("Última conexión")] + list(profiles))
+        self.profiles.addItem(tr("＋ Nueva conexión"))
         form.addRow(tr("Recuperar"), self.profiles)
         self.kind = QComboBox()
         self.kind.addItems(["SSH / SFTP", tr("SD o USB montado")])
@@ -495,7 +497,14 @@ class Connection(Dialog):
         self.end(tr("Conectar"))
 
         def restore(i):
-            data = profiles[self.profiles.currentText()] if i else config
+            if i == self.profiles.count() - 1:
+                number = 1
+                while f"R36 {number}" in profiles:
+                    number += 1
+                data = {"profile": f"R36 {number}", "kind": self.kind.currentIndex()}
+            else:
+                data = profiles[self.profiles.currentText()] if i else config
+            self.loaded = data
             self.kind.setCurrentIndex(data.get("kind", 0))
             self.scope.setText(", ".join(data.get("systems", [])))
             for k, field in self.fields.items():
@@ -584,11 +593,17 @@ class Connection(Dialog):
             self.fields[k].setEnabled(not self.kind.currentIndex())
 
     def config(self):
-        return dict(
+        current = dict(
             kind=self.kind.currentIndex(),
             systems=scope_names(self.scope.text()),
             **{k: f.text().strip() for k, f in self.fields.items() if k != "password"},
         )
+
+        if self.loaded.get("profile_key") and current["profile"] == self.loaded.get(
+            "profile"
+        ):
+            current["profile_key"] = self.loaded["profile_key"]
+        return current
 
     def probe(self):
         from .storage import probe

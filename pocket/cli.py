@@ -10,6 +10,8 @@ from pathlib import Path
 
 from .catalog import apply_metadata, compare, execute, export, export_discs, plan, scan
 from .i18n import tr
+from . import devices
+from .cards import open_cards
 from .providers import download, lookup
 from .storage import Store, connect, probe
 
@@ -37,8 +39,45 @@ def run(args):
             return
         if not args.root:
             raise ValueError(tr("Falta ROOT"))
+        if args.action == "identify":
+            cards = open_cards(dict(root=args.root, root2=args.root2), ssh)
+            for card in cards:
+                stack.callback(card.close)
+            tags = devices.inspect(cards)
+            if args.apply:
+                devices.register(cards, tags)
+                tags = devices.inspect(cards)
+            print(
+                json.dumps(
+                    [
+                        dict(
+                            root=c.root,
+                            device_id=t[0] if t else None,
+                            card_id=t[1] if t else None,
+                        )
+                        for c, t in zip(cards, tags, strict=True)
+                    ],
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return
+        if args.root2:
+            raise ValueError("--root2: identify")
+        if args.legacy_history and args.action not in (
+            "save-history",
+            "backups",
+            "restore",
+            "save-restore",
+        ):
+            raise ValueError(
+                "--legacy-history: save-history, backups, restore, save-restore"
+            )
         a = Store(args.root, ssh if not args.device else None)
         stack.callback(a.close)
+        devices.attach([a])
+        if args.legacy_history:
+            a.identity = a.original_identity
         if args.action in ("saves", "save-backup", "save-restore", "save-history"):
             from .saves import command
 
@@ -61,6 +100,7 @@ def run(args):
         if args.action == "export" and args.device:
             b = Store(args.device, ssh)
             stack.callback(b.close)
+            devices.attach([b])
             right, issues = scan(b, args.system)
             for msg in issues:
                 print(msg, file=sys.stderr)
@@ -144,6 +184,7 @@ def run(args):
                 raise ValueError(tr("--device requerido"))
             b = Store(args.device, ssh)
             stack.callback(b.close)
+            devices.attach([b])
             right, errors = scan(b, args.system)
             for msg in errors:
                 print(msg, file=sys.stderr)
@@ -177,13 +218,24 @@ def main():
         "action",
         nargs="?",
         default="gui",
-        choices="gui scan list audit doctor export discs duplicates probe compare sync enrich backups restore saves save-backup save-restore save-history".split(),
+        choices="gui identify scan list audit doctor export discs duplicates probe compare sync enrich backups restore saves save-backup save-restore save-history".split(),
     )
     parser.add_argument("root", nargs="?")
-    for option in ("host", "user", "key", "device", "path", "id", "output", "search"):
+    for option in (
+        "root2",
+        "host",
+        "user",
+        "key",
+        "device",
+        "path",
+        "id",
+        "output",
+        "search",
+    ):
         parser.add_argument("--" + option)
     for option in (
         "apply",
+        "legacy-history",
         "verify",
         "pull",
         "password",

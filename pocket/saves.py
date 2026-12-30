@@ -162,6 +162,9 @@ def history(store, progress=None):
 
 
 def snapshot(store, item):
+    from .devices import protect
+
+    protect(store)
     if not SAVE.fullmatch(Path(item.path).name) or (
         item.preview and item.preview != item.path + ".png"
     ):
@@ -187,6 +190,7 @@ def snapshot(store, item):
     # A directory is visible to history only after all files have been verified.
     import io
 
+    protect(store)
     local.put(
         "snapshot.json",
         io.BytesIO(json.dumps(meta, ensure_ascii=False, indent=2).encode()),

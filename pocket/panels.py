@@ -238,9 +238,19 @@ class Saves(Dialog):
             self.source.addItem(key)
             self.source.setCurrentIndex(self.source.count() - 1)
 
-        parent.work(
-            tr("Abriendo"), lambda _: Store(path, ssh), add, self, activity=True
-        )
+        def load(_):
+            from .devices import attach, scope
+
+            store = Store(path, ssh)
+            try:
+                if not attach([store]) and self.current.identity_roots:
+                    scope(store, parent.cards)
+                return store
+            except Exception:
+                store.close()
+                raise
+
+        parent.work(tr("Abriendo"), load, add, self, activity=True)
 
     def reset(self):
         self.game = ""

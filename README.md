@@ -10,7 +10,7 @@
 
 </div>
 
-**0.2.7 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
+**0.2.8 · Linux.** Escritorio Qt en español e inglés y CLI. Cambia de idioma con **EN / ES** o inicia con `--lang en`. La interfaz recuerda tu elección en `~/.config/pocket-romtool/language` salvo en la demo. R36 Plus es el primer objetivo de hardware. Las pruebas usan directorios temporales y OpenSSH local. Aún falta validar una R36 física. El soporte depende del firmware y del formato de la biblioteca.
 
 **English** · A local-first EmulationStation manager for Linux. Compare a PC library with a mounted card or an SSH/SFTP handheld, preview additive transfers, verify files and curate artwork. Try `uv run pocket-romtool --demo`. See the [English instructions](README.en.md). Device reports and translations are welcome. [Contributor guide](CONTRIBUTING.md).
 
@@ -18,26 +18,26 @@
 
 ### Debian 13
 
-[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.7/pocket-romtool_0.2.7-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.7/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.7)
+[Descargar .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.8/pocket-romtool_0.2.8-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.8/SHA256SUMS) · [Notas de la versión](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.8)
 
 Guarda ambos archivos en una misma carpeta del PC. Desde esa carpeta ejecuta primero la comprobación. Continúa solo si indica que el .deb es correcto.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.7-1_all.deb
+sudo apt install ./pocket-romtool_0.2.8-1_all.deb
 pocket-romtool --demo
 ```
 
-Si tienes la 0.2.6, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.6) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.6-1_all.deb`.
+Si tienes la 0.2.7, cierra la aplicación e instala encima el nuevo .deb con el mismo comando. APT conserva los datos de usuario. Para volver a la versión previa, instala el [paquete anterior](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.7) con `sudo apt install --allow-downgrades ./pocket-romtool_0.2.7-1_all.deb`.
 
 APT instala las dependencias del sistema. Abre **Pocket ROMtool** desde el menú de juegos o ejecuta `pocket-romtool` como usuario normal. El lanzador incluye una acción para la demo. Para escuchar audio en el PC puedes instalar `ffmpeg`. Con `sudo apt remove pocket-romtool` se desinstala la aplicación y se conservan los perfiles y copias de usuario.
 
 ### Otros escritorios Linux
 
-Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.7/pocket_romtool-0.2.7-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
+Descarga el [paquete Python](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.8/pocket_romtool-0.2.8-py3-none-any.whl) y usa [uv](https://docs.astral.sh/uv/) con Python 3.11 o posterior y un entorno gráfico compatible con Qt. La primera ejecución descarga las dependencias desde PyPI. No requiere permisos de administrador.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.7-py3-none-any.whl pocket-romtool --demo
+uvx --from ./pocket_romtool-0.2.8-py3-none-any.whl pocket-romtool --demo
 ```
 
 [Crear los paquetes](packaging/README.md)
@@ -63,6 +63,29 @@ Para trabajar con tu colección ejecuta `uv run pocket-romtool`. También puedes
 3. En **Conectar R36** introduce equipo, puerto y usuario. **Diagnóstico SSH** muestra los montajes y las carpetas candidatas. Con **…** elige la raíz **ROMs · SD 1** y, si usas dos tarjetas, **ROMs · SD 2**. Por ejemplo, `/roms` y `/roms2` solo si coinciden con tus montajes. Deben ser carpetas distintas sin anidar. El campo **Recursos** es independiente y opcional. Se conservan los perfiles antiguos y se guarda la segunda ruta al conectar. Si falta una de las tarjetas, deja su campo vacío y usa la que esté disponible como primera raíz.
 4. **SD o USB montado** funciona si el PC ve la biblioteca como directorio. Apaga la consola antes de extraer una tarjeta. Evita montar una partición simultáneamente en los dos equipos. Para una primera carga grande usaría lector de tarjetas. Para mantenimiento incremental usaría SSH. No se implementa MTP.
 5. Antes de escribir, prueba en una copia de un solo sistema, comprueba el espacio disponible, cierra EmulationStation y evita ediciones concurrentes. Si el firmware no permite cerrar el frontend sin perder SSH, trabaja con la tarjeta desmontada de la consola. Al terminar, vuelve a abrir el frontend o expulsa la tarjeta desde el PC.
+
+### Identificar varias consolas
+
+1. Conecta una consola con sus dos raíces de ROMs, por ejemplo `/roms` y `/roms2`. Comprueba qué tarjetas tienes montadas. La detección inicial solo lee. Si no registras la consola, se mantiene el historial anterior por ruta y transporte.
+2. Pulsa **Identificar consola → Registrar consola**. Dale un nombre como *R36 Plus azul*. Revisa las rutas antes de confirmar. Se crea `.pocket-romtool-id.json` en la raíz de ROMs de cada tarjeta. Contiene una versión, un UUID común y un UUID distinto por tarjeta. El nombre se queda en el PC. No se toca la partición de arranque.
+3. Al conectar esa misma consola por otro transporte, selecciona **Recuperar → ＋ Nueva conexión** y configura las rutas de ese transporte. El identificador se lee automáticamente. Si conectas solo la segunda tarjeta, conserva su historial aunque la elijas en la primera casilla. Para añadir una tarjeta nueva, conecta una ya registrada junto a ella y confirma la vinculación.
+4. Para cambiar de consola, desconecta la actual y usa **＋ Nueva conexión** con otro perfil. El botón lateral con el nombre y el ID abre **Consolas**. Desde ahí puedes cambiar el nombre o consultar **Ver sin conexión** para cada biblioteca guardada. Se mantiene una conexión activa a la vez.
+
+El identificador pertenece al conjunto de tarjetas. Si las mueves a otra carcasa o clonas una SD, también mueves o copias su identidad. No autentica el equipo ni reemplaza la comprobación de la clave SSH. Se rechazan marcadores inválidos, dos copias con el mismo ID de tarjeta y parejas de distintas consolas. Tras un registro interrumpido, vuelve a conectar las mismas tarjetas y comprueba la vinculación pendiente.
+
+Los perfiles y nombres están en `~/.config/pocket-romtool/profiles.json`. El índice SQLite y las copias nuevas usan la identidad de cada tarjeta. Las copias anteriores al registro conservan su ubicación por ruta y transporte. Para consultarlas usa la ruta y el transporte originales con `--legacy-history` en `save-history` o `backups`. También se admite en `save-restore` y `restore`. Comprueba el origen de cada copia antes de restaurar, especialmente si reutilizaste el mismo montaje para varias SD.
+
+```bash
+romtool identify /media/usuario/ROMS --root2 /media/usuario/ROMS2
+romtool identify /roms --root2 /roms2 --host nombre-consola --user usuario
+romtool save-history /media/usuario/ROMS --legacy-history
+```
+
+Solo `identify --apply` crea marcadores desde la terminal. Para deshacer el registro, desconecta la consola y guarda los archivos de identidad de cada raíz en carpetas separadas del PC. Retíralos de las raíces y abre un perfil nuevo. Puedes restaurarlos en sus ubicaciones originales para recuperar la asociación. No borres la base de datos ni las copias.
+
+### Informe de compatibilidad
+
+En **Consolas → Compatibilidad** se comprueban las carpetas de temas, música, imágenes, menús y ajustes. Por SSH también se consultan las utilidades Wi-Fi disponibles. Marca únicamente lo que hayas comprobado en el hardware y añade el modelo y el firmware si los conoces. El JSON se guarda en el PC. No incluye automáticamente ID, direcciones, nombres de usuario, rutas ni juegos. Revisa los campos que hayas escrito antes de compartirlo.
 
 ### Biblioteca local y modo sin conexión
 

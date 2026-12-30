@@ -14,6 +14,7 @@ from pathlib import PurePosixPath as Path
 
 from .i18n import tr
 from .discs import bundles
+from .devices import protect
 from .remote_worker import DISC_FOLDERS
 from .storage import CHUNK, relative
 
@@ -611,6 +612,8 @@ def apply_metadata(
 
 def plan(source, target, rows, other, paths, metadata=True, progress=None):
     """Build only additive operations. Refuse conflicts and partial sets."""
+    protect(source)
+    protect(target)
     if source.identity == target.identity or (
         not source.sftp
         and not target.sftp
@@ -699,13 +702,22 @@ def plan(source, target, rows, other, paths, metadata=True, progress=None):
 
 
 def execute(source, target, operations, progress=lambda _: None):
+    protect(source)
+    protect(target)
     files, edits = operations
+    total = sum(files.values())
+    sent = 0
     for path, size in files.items():
         progress(path)
+
+        def advance(n, base=sent, name=path):
+            progress(f"{(base + n) / CHUNK:.1f} / {total / CHUNK:.1f} MiB · {name}")
+
         if source.stat(path).st_size != size:
             raise ValueError(tr("Tamaño modificado: ") + path)
         with source.open(path, read_ahead=True) as f:
-            target.put(path, f)
+            target.put(path, f, progress=progress, transferred=advance)
+        sent += size
     for system, items in edits.items():
         progress(system + "/gamelist.xml")
         apply_metadata(

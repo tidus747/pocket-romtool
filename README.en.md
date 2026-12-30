@@ -1,4 +1,4 @@
-# Pocket ROMtool 0.2.7
+# Pocket ROMtool 0.2.8
 
 [Español](README.md) · [Website](https://tidus747.github.io/pocket-romtool/en.html) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
 
@@ -10,26 +10,26 @@ Compare a Linux PC library with an EmulationStation handheld over SSH/SFTP or mo
 
 ### Debian 13
 
-[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.7/pocket-romtool_0.2.7-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.7/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.7)
+[Download .deb](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.8/pocket-romtool_0.2.8-1_all.deb) · [SHA256SUMS](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.8/SHA256SUMS) · [Release notes](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.8)
 
 Save both files to the same folder on your PC. From that folder run the check first. Continue only if it reports OK for the .deb.
 
 ```bash
 sha256sum --ignore-missing --check SHA256SUMS
-sudo apt install ./pocket-romtool_0.2.7-1_all.deb
+sudo apt install ./pocket-romtool_0.2.8-1_all.deb
 pocket-romtool --lang en --demo
 ```
 
-Upgrading from 0.2.6? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.6) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.6-1_all.deb`.
+Upgrading from 0.2.7? Close the app and install over the previous package. User files are kept. To roll back, download the [previous release](https://github.com/tidus747/pocket-romtool/releases/tag/v0.2.7) and run `sudo apt install --allow-downgrades ./pocket-romtool_0.2.7-1_all.deb`.
 
 APT installs the system dependencies. Open **Pocket ROMtool** from the Games menu or run `pocket-romtool` as a regular user. The desktop entry includes a demo action. For optional audio preview install `ffmpeg`. Remove with `sudo apt remove pocket-romtool`. User settings and backups stay in your home directory.
 
 ### Other Linux desktops
 
-Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.7/pocket_romtool-0.2.7-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
+Download the [Python wheel](https://github.com/tidus747/pocket-romtool/releases/download/v0.2.8/pocket_romtool-0.2.8-py3-none-any.whl) and use [uv](https://docs.astral.sh/uv/) with Python 3.11+ and a supported Qt environment. The first run downloads dependencies from PyPI. No root privileges are needed.
 
 ```bash
-uvx --from ./pocket_romtool-0.2.7-py3-none-any.whl pocket-romtool --lang en --demo
+uvx --from ./pocket_romtool-0.2.8-py3-none-any.whl pocket-romtool --lang en --demo
 ```
 
 [Build packages](packaging/README.md)
@@ -47,6 +47,29 @@ uv run pocket-romtool --lang en --demo
 The demo uses temporary folders with 14 fictional titles, example saves and one deliberate conflict. Select *Black Orbit* and review a PC-to-device copy. Use *Alpine Shift* to try a slot backup. Close the app to discard demo data. Exported files remain where you saved them.
 
 Remove `--demo` for real libraries. Click **ES / EN** to switch languages. Outside demo mode your choice is stored under `$XDG_CONFIG_HOME/pocket-romtool/language` (normally in `~/.config`). CLI flags and structured fields stay the same across languages.
+
+## Identify multiple handhelds
+
+1. Connect the handheld and select its ROM roots. Initial identification is read-only. Unregistered roots keep their previous path and transport history.
+2. Choose **Identify handheld → Register handheld**. Name it and review the exact destinations before confirming. Each ROM root gets a hidden `.pocket-romtool-id.json` with a version, one shared device UUID and a separate card UUID. The name stays on your PC. No boot files are changed.
+3. Use **＋ New connection** for a different transport and set the appropriate paths. The markers are recognized over SSH and mounted storage even when the cards change order. To add a blank card, connect it alongside a registered one and confirm the pairing.
+4. Disconnect before switching handhelds. Create a separate profile for each. The sidebar name opens **Handhelds**. Rename a device or choose **View offline** to browse the saved library for each registered device. One connection is active at a time.
+
+The IDs follow the cards, including cloned cards or cards moved to another shell. SSH host key verification remains independent. Malformed markers, mixed handhelds and duplicate card IDs are rejected. After an interrupted registration reconnect the original pair and review the pending link.
+
+Profiles and aliases live in `~/.config/pocket-romtool/profiles.json`. New backups and the SQLite index use card identity. Older backups stay in their previous location. Use the original transport and path with `--legacy-history` for `save-history`, `backups`, `save-restore` or `restore`. Verify the original source before restoring data, especially after reusing a mount point.
+
+```bash
+romtool identify /media/user/ROMS --root2 /media/user/ROMS2
+romtool identify /roms --root2 /roms2 --host handheld --user username
+romtool save-history /media/user/ROMS --legacy-history
+```
+
+Only `identify --apply` creates markers from the CLI. To undo, disconnect and move each marker to a separate safe location on your PC. Use a fresh profile. Returning the files to their original roots recovers the association. Keep the database and backups.
+
+## Compatibility report
+
+**Handhelds → Compatibility** checks asset folders, menus and settings, plus Wi-Fi utilities over SSH. Mark only what you tested on hardware. Model and firmware are optional. Save the JSON locally and review your own entries before sharing. Automatic checks omit usernames, addresses, IDs, paths and games.
 
 ## Local index and offline browsing
 

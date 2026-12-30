@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QComboBox, QFileDialog, QFormLayout
 
-from . import frontend as es, panels
+from . import frontend as es, panels, devices
 from .custom import theme_files, install
 from .i18n import tr
 from .ui import Dialog, ask, button, label, row, warn
@@ -137,7 +137,7 @@ class Resources(Dialog):
             k: c.currentData() for k, c in self.inputs.items() if c.currentData()
         }
         self.app.config.setdefault("profiles", {})[
-            self.profile.get("profile") or self.profile["root"]
+            devices.profile_key(self.profile)
         ] = self.profile
         try:
             self.app.persist()

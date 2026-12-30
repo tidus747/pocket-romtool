@@ -240,6 +240,28 @@ with login() as ssh:
     target.store.restore(es.previous(target,changed))
     assert settings.read_bytes()==original
     print("ThemeSet OK, SD2 themes, SD1 music, external config and restore")
+    from pocket import devices
+    from pocket.library import key
+    from pocket.device_panel import check
+    assert devices.inspect(cards)==[None,None]
+    device_id=devices.register(cards,[None,None])
+    assert cards[0].card_id!=cards[1].card_id
+    assert devices.inspect(cards)==[devices.read(c) for c in cards]
+    report=check(cards,None,dict(es_dir=str(settings)),lambda _:None)
+    assert report["theme_set_readable"] and report["cards"]==2
+    slot=home/"card/psx/Identity.state3"
+    slot.write_bytes(b"from SSH")
+    backup=saves.snapshot(cards[0],saves.Save("psx/Identity.state3","Slot 3",8,""))
+    mounted=[Store(home/"card2"), Store(home/"card")]
+    assert devices.attach(mounted)==device_id
+    assert key(mounted[1])==key(cards[0]) and key(mounted[0])==key(cards[1])
+    assert backup in saves.history(mounted[1]) and backup not in saves.history(mounted[0])
+    slot.write_bytes(b"now mounted")
+    saves.restore(mounted[1],backup)
+    assert slot.read_bytes()==b"from SSH"
+    slot.unlink()
+    assert device_id not in str(report)
+    print("Identity OK, SSH to mounted SD, reversed card order, shared history, restore and compatibility")
     for c in cards:
         c.close()
 original=trust.pins().read_bytes()

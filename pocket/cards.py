@@ -5,6 +5,7 @@ from pathlib import PurePosixPath
 
 from .catalog import compare, disc_index, scan, sort_key, system_folders
 from .i18n import tr
+from .devices import protect
 from .storage import Store
 
 
@@ -50,6 +51,9 @@ def available_systems(pc, cards, step):
 
 def read_libraries(pc, cards, verify, step, systems=None, *, loader=scan):
     def read(st, name):
+        if isinstance(st, Store):
+            protect(st)
+
         def progress(message):
             step(f"{name} · {st.root}\n{message}")
 

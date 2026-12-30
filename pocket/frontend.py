@@ -10,6 +10,7 @@ from xml.sax.saxutils import quoteattr
 import xml.etree.ElementTree as ET
 
 from .i18n import tr
+from .devices import scope
 from .storage import Store, relative
 
 SETTINGS = "es_settings.cfg"
@@ -79,7 +80,7 @@ def discover(cards, extra=None, es_dir="", step=lambda _: None):
 
     def root(path):
         if path not in roots:
-            roots[path] = Store(path, first.ssh, shared=sftp)
+            roots[path] = scope(Store(path, first.ssh, shared=sftp), cards)
         return roots[path]
 
     def choice(table, base, folder, linked=False, exists=True, manual=False):

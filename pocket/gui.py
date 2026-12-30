@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem,
 )
 
-from . import i18n, panels, storage
+from . import i18n, panels, storage, devices
 from .library import Library, Snapshot
 from .cards import available_systems, open_cards, read_libraries
 from .catalog import (
@@ -188,12 +188,14 @@ class Window(QMainWindow):
         switch = button("EN" if i18n.LANG == "es" else "ES", self.language)
         switch.setFixedWidth(44)
         s.addWidget(row(label("▣  Pocket", "brand"), None, switch))
-        s.addWidget(label(" R O M T O O L    /   0.2.7", "caps"))
+        s.addWidget(label(" R O M T O O L    /   0.2.8", "caps"))
         s.addSpacing(2)
         self.open_button = button(tr("＋  Abrir carpeta PC"), self.open_pc)
         s.addWidget(self.open_button)
         self.conn = button(tr("Conectar R36"), self.connect_dialog)
         s.addWidget(self.conn)
+        self.manager = button(tr("Consolas"), self.open_manager)
+        s.addWidget(self.manager)
         self.status = label(tr("Sin conexión"), "sub")
         s.addWidget(self.status)
         self.card = QComboBox()
@@ -518,21 +520,25 @@ class Window(QMainWindow):
         self.pc = store
         self.refresh()
 
-    def restore_library(self):
+    def restore_library(self, device_id=None):
         """Startup and disconnected browsing never open an SSH or SD handle."""
         scope = self.systems
+        if device_id:
+            scope = ()
+        elif self.offline and self.cards:
+            device_id = self.cards[0].device_id
         self.update_scope_button()
 
         def restore(step):
             try:
-                return self.library.restore(scope, step)
+                return self.library.restore(scope, step, device_id)
             except (sqlite3.Error, ValueError, TypeError) as exc:
                 self.library.warning = str(exc)
                 return None
 
         def ready(result):
             if result is None:
-                if self.offline:
+                if self.offline or device_id:
                     self.bottom.setText(tr("No se pudo abrir el índice guardado."))
                     return
                 path = self.config.get("pc")
@@ -541,6 +547,8 @@ class Window(QMainWindow):
                 if self.library.warning:
                     self.bottom.setText(tr("No se pudo abrir el índice guardado."))
                 return
+            self.systems = scope
+            self.update_scope_button()
             self.pc, cards, left, views, self.cached_systems, checked = result
             index = self.card.currentIndex()
             self.set_offline(True)
@@ -551,6 +559,7 @@ class Window(QMainWindow):
             self.conn.setText(tr("Conectar R36"))
             self.status.setText(tr("●  Sin conexión"))
             self.status.setToolTip(str(self.library.path))
+            self.update_device_label()
             stamp = datetime.fromtimestamp(checked).strftime("%Y-%m-%d %H:%M")
             self.cache_note.setText(
                 tr("Solo lectura · índice desde {} · conecta para actualizar").format(
@@ -570,7 +579,32 @@ class Window(QMainWindow):
         if self.temp:
             return
         self.config_path.parent.mkdir(parents=True, exist_ok=True)
-        self.config_path.write_text(json.dumps(self.config, indent=2))
+        with tempfile.NamedTemporaryFile(
+            mode="w", dir=self.config_path.parent, delete=False
+        ) as f:
+            f.write(json.dumps(self.config, indent=2))
+        Path(f.name).replace(self.config_path)
+
+    def update_device_label(self):
+        device = self.cards[0].device_id if self.cards else ""
+        name = devices.label_for(self.config, device) if self.cards else tr("Consolas")
+        if self.cards and not device:
+            name = tr("Identificar consola")
+        if self.temp or self.offline and not device:
+            name = tr("Consolas")
+        self.manager.setText(
+            self.manager.fontMetrics().elidedText(name, Qt.ElideMiddle, 161)
+        )
+        self.manager.setToolTip(
+            tr("Consolas") + (" · " + name + "\n" + device if device else "")
+        )
+
+    def open_manager(self):
+        from .device_panel import DevicePanel
+
+        panel = DevicePanel(self)
+        panel.exec()
+        panel.deleteLater()
 
     def update_scope_button(self):
         text = ", ".join(self.systems) or tr("Todos")
@@ -624,9 +658,7 @@ class Window(QMainWindow):
                 and (last := self.config.get("last"))
             ):
                 last["systems"] = names
-                self.config.setdefault("profiles", {})[
-                    last.get("profile") or last["root"]
-                ] = last
+                self.config.setdefault("profiles", {})[devices.profile_key(last)] = last
             try:
                 self.persist()
             except OSError as exc:
@@ -675,9 +707,18 @@ class Window(QMainWindow):
             else:
                 self.refresh()
             return
-        dlg = Connection(
-            self, dict(self.config.get("last", {}), systems=list(self.systems))
-        )
+        profile = self.config.get("last", {})
+        if self.offline and self.cards and (device := self.cards[0].device_id):
+            if profile.get("device_id") != device:
+                profile = next(
+                    (
+                        p
+                        for p in self.config.get("profiles", {}).values()
+                        if p.get("device_id") == device
+                    ),
+                    {},
+                )
+        dlg = Connection(self, dict(profile, systems=list(self.systems)))
         dlg.on_connect = lambda: self.open_connection(dlg)
         dlg.exec()
         dlg.on_connect = None
@@ -691,6 +732,7 @@ class Window(QMainWindow):
         password = dlg.fields["password"].text()
 
         pc_path = self.config.get("pc") if self.offline else None
+        previous = self.config.get("profiles", {}).get(devices.profile_key(config), {})
 
         def load(step):
             pc = Store(pc_path) if pc_path and Path(pc_path).is_dir() else None
@@ -700,43 +742,50 @@ class Window(QMainWindow):
                 step(" · ".join(filter(None, [config["root"], config["root2"]])))
                 cards = open_cards(config, ssh)
                 vis = Store(config["visual"], ssh) if config["visual"] else None
-                return ssh, cards, vis, pc
+                step(tr("Comprobando identidad…"))
+                tags = devices.inspect(cards)
+                devices.check_profile(previous, tags)
+                if all(tags) or not any(tags):
+                    devices.attach(cards, tags)
+                return ssh, cards, vis, pc, tags
             except Exception:
                 if ssh:
                     ssh.close()
                 raise
 
         def ready(result):
-            if self.offline:
-                self.pc = result[3]
-                self.set_offline(False)
-            self.ssh, cards, self.resources, _ = result
-            self.resource_stores.clear()
-            previous = self.config.get("profiles", {}).get(
-                config["profile"] or config["root"], {}
-            )
-            if all(
-                previous.get(k) == config.get(k)
-                for k in (
-                    "kind",
-                    "root",
-                    "root2",
-                    "host",
-                    "port",
-                    "user",
-                    "visual",
-                    "es_dir",
+            ssh, cards, vis, pc, tags = result
+            if any(tags) and not all(tags) and not cards[0].device_id:
+                # A partially registered pair requires opt-in, even on retry.
+                from .device_panel import confirm_registration
+
+                if not confirm_registration(dlg, cards, tags):
+                    if ssh:
+                        ssh.close()
+                    return
+
+                def complete(step):
+                    try:
+                        devices.register(cards, tags, step)
+                        return result
+                    except Exception:
+                        if ssh:
+                            ssh.close()
+                        raise
+
+                return self.work(
+                    tr("Vinculando tarjetas"), complete, ready, dlg, activity=True
                 )
-            ):
-                config["destinations"] = previous.get("destinations", {})
+            if self.offline:
+                self.pc = pc
+                self.set_offline(False)
+            self.ssh, self.resources = ssh, devices.scope(vis, cards)
+            self.resource_stores.clear()
+            devices.remember(self.config, config, cards)
             self.set_cards(cards)
             self.systems = tuple(config["systems"])
             self.config["systems"] = config["systems"]
             self.system = None
-            self.config["last"] = config
-            self.config.setdefault("profiles", {})[
-                config["profile"] or config["root"]
-            ] = config
             dlg.done(1)
             try:
                 self.persist()
@@ -757,6 +806,7 @@ class Window(QMainWindow):
 
     def set_cards(self, cards, index=0):
         self.cards = cards
+        self.update_device_label()
         self.views = []
         self.card.blockSignals(True)
         self.card.clear()
@@ -1292,6 +1342,13 @@ class Window(QMainWindow):
             view = QPlainTextEdit()
             view.setReadOnly(True)
             lines = [a.root + " → " + b.root, ""] + list(files)
+            if self.device.device_id:
+                lines.insert(
+                    0,
+                    devices.label_for(self.config, self.device.device_id)
+                    + " · SD "
+                    + self.device.card_id[:8],
+                )
             for system, items in changes.items():
                 lines.append("\n" + system + "/gamelist.xml")
                 lines.extend(p + "  + " + ", ".join(v | art) for p, v, art in items)
@@ -1593,7 +1650,17 @@ def launch(args):
     elif args.root:
         w.pc = Store(args.root)
         if args.device:
-            w.device = w.visual = Store(args.device)
+            profile = dict(
+                kind=1, profile="", root=args.device, root2="", systems=list(w.systems)
+            )
+            cards = open_cards(profile)
+            tags = devices.inspect(cards)
+            devices.check_profile(
+                w.config.get("profiles", {}).get(args.device, {}), tags
+            )
+            devices.attach(cards, tags)
+            devices.remember(w.config, profile, cards)
+            w.set_cards(cards)
         w.refresh()
     else:
         w.restore_library()

@@ -149,6 +149,9 @@ class Store:
         if self.root == "/" or not stat.S_ISDIR(self.stat("").st_mode):
             raise ValueError(tr("Elige una subcarpeta existente, no la raíz"))
         self.anchor = self.fingerprint()
+        self.original_identity = self.identity
+        self.device_id = self.card_id = ""
+        self.identity_roots = ()
 
     def fingerprint(self):
         st = self.stat("")
@@ -317,6 +320,7 @@ class Store:
         previous_digest=None,
         expected_digest=None,
         progress=None,
+        transferred=None,
     ):
         """Stage, reread and publish. New files must never replace existing files."""
 
@@ -332,6 +336,9 @@ class Store:
                 (lambda info: stage(text + " · " + info)) if progress else None,
             )
 
+        from .devices import protect
+
+        protect(self)
         stage(tr("Preparando destino"))
         dst = self.path(rel, parents=True)
         tmp = rel + "." + uuid.uuid4().hex + ".part"
@@ -343,9 +350,16 @@ class Store:
                 stage(tr("Escribiendo temporal"))
 
                 def written(n):
-                    stage(tr("Escribiendo temporal") + f" · {(n + 1023) // 1024} KiB")
+                    if transferred:
+                        transferred(n)
+                    else:
+                        stage(
+                            tr("Escribiendo temporal") + f" · {(n + 1023) // 1024} KiB"
+                        )
 
-                checksum = stream_hash(source, f, written if progress else None)
+                checksum = stream_hash(
+                    source, f, written if progress or transferred else None
+                )
                 f.flush()
                 if not self.sftp:
                     os.fsync(f.fileno())
@@ -359,6 +373,7 @@ class Store:
                 tmp, self.stat(tmp).st_size, tr("Verificando temporal")
             ) != checksum:
                 raise IOError(tr("Verificación SHA-256 fallida"))
+            protect(self)
             if previous is None and previous_digest is None:
                 stage(tr("Publicando archivo"))
                 (self.sftp.rename if self.sftp else publish_local)(temp, dst)
@@ -416,6 +431,9 @@ class Store:
         }
 
     def restore(self, ident):
+        from .devices import protect
+
+        protect(self)
         info = self.history()[ident]
         rel = info["path"]
         current = self.read(rel)

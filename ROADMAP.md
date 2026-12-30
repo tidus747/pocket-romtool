@@ -12,6 +12,7 @@
 | 0.2.5 | Índice SQLite, consulta sin conexión, actualización por sistema y guardado de fichas con progreso. | SQLite index, offline browsing, per-system updates and progress when saving metadata. |
 | 0.2.6 | Destinos por recurso en dos SD, ayuda de rutas, activación y restauración del tema. | Per-resource paths across two cards, directory hints, theme activation and undo. |
 | 0.2.7 | Inspección de discos M3U, pistas y referencias ausentes, comparación con discos sueltos y exportación. | M3U disc details, missing tracks and discs, loose disc matching and export. |
+| 0.2.8 | Identidad por consola y SD, bibliotecas sin conexión, informe de compatibilidad y progreso acumulado de ROMs. | Handheld and card identity, offline libraries, compatibility report and cumulative ROM transfer progress. |
 | 0.3 | Validar R36 Plus por firmware, rutas, splash activo, audio, controles Wi-Fi, menús y restauración tras reinicio. | Verify R36 Plus firmware layouts, active splash, audio, Wi-Fi controls, menus and restore after reboot. |
 | 0.4 | Progreso por bytes y reanudación. | Byte-level progress and resumable transfers. |
 | 0.5 | Más fuentes de metadatos, perfiles para otros emuladores y compatibilidad por núcleo. | More metadata providers, standalone emulator profiles and core compatibility. |
